@@ -10,8 +10,7 @@
 
 ```
 .github/workflows/build.yml   拉上游（默认最新）→ 打补丁 → 构建 → 上传 APK
-patches/                      三个补丁，按文件名顺序套用
-docs/                         功能说明与验证记录（HyperCeiler-r4801-三功能说明.md）
+patches/                      四个补丁，按文件名顺序套用
 ```
 
 ## 补丁内容
@@ -21,13 +20,12 @@ docs/                         功能说明与验证记录（HyperCeiler-r4801-�
 | `0001-feat-systemui-let-dual-row-signal-stack-with-non-WiFi.patch` | SystemUI：双排信号与「非 WiFi 下始终显示」可叠加，去掉互斥 |
 | `0002-fix-module-stop-flagging-self-built-packages-as-bad-signatures.patch` | 模块：去掉自编译包的「签名校验失败」首页横幅 |
 | `0003-fix-module-declare-static-scope-so-LSPosed-loads-into.patch` | 模块：`staticScope=true` / `minApiVersion=102`，否则 LSPosed 不会注入由 hyos_spawner 拉起的桌面进程，桌面类功能不生效 |
+| `0004-fix-home-bind-folder-geometry-bank.patch` | 桌面：启用文件夹自定义（列数/全宽/标题居中/边距）时同时绑定文件夹图标预览坐标 bank，修正打开文件夹动画图标起点/落点偏移；不再依赖工作区边距开关才能生效 |
 
 > 原先的四个补丁已被上游吸收，已从本仓库移除：
 >
 > - 桌面「自动关闭文件夹」（0001/0004 的 port 与 `isFolderClingOpen` 保护门修复）——上游自 2026-12 起已原生实现并继续演进；
 > - 安装器云控检测重写（原 0006）——上游已重写该规则（`DisableCloudCheck.kt`，按结构定位取数方法）。
-
-细节与真机验证方法见 [docs/HyperCeiler-r4801-三功能说明.md](docs/HyperCeiler-r4801-三功能说明.md)（该文档是 r4801 时期的历史记录，补丁编号以本 README 为准）。
 
 ## 怎么跑
 
