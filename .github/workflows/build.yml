@@ -2,12 +2,13 @@ name: Build patched HyperCeiler
 
 # 只做一件事：拉取 ReChronoRain/HyperCeiler 上游源码，套用 patches/ 里的补丁，
 # 构建 canary APK 并上传为 artifact。本仓库不保存上游源码。
+# 默认使用上游默认分支的最新提交；需要复现旧构建时在手动触发时填 upstream_ref。
 
 on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "ReChronoRain/HyperCeiler 的 commit / tag / branch（留空使用固定基线）"
+        description: "ReChronoRain/HyperCeiler 的 commit / tag / branch（留空 = 上游默认分支最新提交）"
         required: false
         default: ""
       task:
@@ -31,9 +32,6 @@ permissions:
 
 env:
   UPSTREAM_REPOSITORY: ReChronoRain/HyperCeiler
-  # 补丁 rebase 时所用的上游提交（2026-11-25）。上游前移后 patches 可能对不上，
-  # 需要用同样的方式重新 rebase 并更新这里。
-  UPSTREAM_BASE: 79ddb292acc29007705d0e08bb047443c49ca66f
 
 jobs:
   build:
@@ -45,12 +43,26 @@ jobs:
 
       - name: Resolve upstream ref
         id: ref
+        env:
+          INPUT_REF: ${{ github.event.inputs.upstream_ref }}
         run: |
           set -euo pipefail
-          REF="${{ github.event.inputs.upstream_ref }}"
-          if [ -z "$REF" ]; then REF="$UPSTREAM_BASE"; fi
+          REF="${INPUT_REF:-}"
+          if [ -z "$REF" ]; then
+            # 留空：直接向上游仓库问默认分支当前 HEAD，不写死任何基线提交。
+            REF=$(git ls-remote "https://github.com/${UPSTREAM_REPOSITORY}.git" HEAD | awk 'NR==1 {print $1}')
+          fi
+          if [ -z "$REF" ]; then
+            echo "::error::无法解析上游 ref"
+            exit 1
+          fi
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "upstream ref: $REF"
+          {
+            echo "### Upstream HyperCeiler"
+            echo "- 请求：\`${INPUT_REF:-<default branch HEAD>}\`"
+            echo "- 解析：\`${REF}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout upstream HyperCeiler
         uses: actions/checkout@v6
@@ -60,6 +72,17 @@ jobs:
           path: src
           fetch-depth: 0
           submodules: true
+
+      - name: Record upstream commit
+        run: |
+          set -euo pipefail
+          SHA=$(git -C src rev-parse HEAD)
+          SUBJECT=$(git -C src log -1 --format=%s)
+          {
+            echo "- 实际检出：\`${SHA}\`"
+            echo "- 提交信息：${SUBJECT}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "checkout upstream: $SHA ($SUBJECT)"
 
       - name: Apply patches
         run: |
