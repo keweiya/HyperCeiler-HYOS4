@@ -1,5 +1,5 @@
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
-index 6b8b6f7..ce3da5b 100644
+index 6b8b6f7..18368be 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 +++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 @@ -13,6 +13,7 @@
@@ -18,7 +18,7 @@ index 6b8b6f7..ce3da5b 100644
  #include "native_home_entry.h"
  #ifdef HYPERCEILER_HYOS_BACKEND
  #include "targets/hyos/hyos_control.h"
-@@ -527,6 +529,52 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+@@ -527,6 +529,54 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
      return native_status();
  }
  
@@ -42,7 +42,9 @@ index 6b8b6f7..ce3da5b 100644
 +    if (miku_folder_config_readable()) return;
 +    __android_log_print(ANDROID_LOG_WARN, kLogTag,
 +        "miku folder config unreadable at launcher init; waiting for /storage");
-+    for (int i = 0; i < 150; ++i) {
++    // Keep this well under Android's process start timeout (~10 s), or the system kills the
++    // launcher before it finishes attaching; the fallback thread below handles the rest.
++    for (int i = 0; i < 60; ++i) {
 +        usleep(100 * 1000);
 +        if (miku_folder_config_readable()) {
 +            __android_log_print(ANDROID_LOG_INFO, kLogTag,
@@ -71,7 +73,7 @@ index 6b8b6f7..ce3da5b 100644
  extern "C" [[gnu::visibility("default")]] [[gnu::used]]
  NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
      if (entries == nullptr || entries->hook_func == nullptr) return nullptr;
-@@ -578,6 +626,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+@@ -578,6 +628,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
  #endif
      // Retaining the callback is harmless in unrelated scoped processes and is
      // required when HYOS specializes a process after native_init returned.
