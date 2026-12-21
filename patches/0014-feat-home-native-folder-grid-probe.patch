@@ -12,10 +12,10 @@ index fa76429..d7b5cb6 100644
      targets/home/home_layout_hooks.cpp
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..2f62510
+index 0000000..2867ca5
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,935 @@
+@@ -0,0 +1,939 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -309,6 +309,7 @@ index 0000000..2f62510
 +constexpr size_t kWidthStubLitReturn = 0xa8;
 +
 +extern "C" void folder_width_handler(uintptr_t fp, uintptr_t x28, uintptr_t x27) {
++    (void)x27;
 +    static std::atomic<int> hits{0};
 +    const int n = hits.fetch_add(1, std::memory_order_relaxed);
 +    const double width = *reinterpret_cast<const double *>(fp - 0x40);
@@ -537,6 +538,7 @@ index 0000000..2f62510
 +constexpr uint32_t kLdurD0X1Off7 = 0xfc407020u;
 +
 +extern "C" double pad_hook_handler(void *obj, double orig) {
++    (void)obj;
 +    static std::atomic<int> hits{0};
 +    const int hp = g_hpad.load();
 +    if (hp <= 0) return orig;
@@ -546,6 +548,7 @@ index 0000000..2f62510
 +}
 +
 +extern "C" double cellh_hook_handler(void *obj, double orig) {
++    (void)obj;
 +    const int rg = g_rowgap.load();  // signed delta in dp; 0 = untouched
 +    if (rg == 0) return orig;
 +    const double v = orig + double(rg);
@@ -598,6 +601,7 @@ index 0000000..2f62510
 +constexpr uint32_t kRowSp1Words[16] = {0xd10083ffu, 0xa9007befu, 0xf9000be1u, 0xaa0103e0u, 0x58000110u, 0xd63f0200u, 0xf9400be1u, 0xa9407befu, 0x910083ffu, 0xfc03b020u, 0x58000090u, 0xd61f0200u, 0x11111111u, 0x11111111u, 0x22222222u, 0x22222222u};
 +
 +extern "C" double rowsp_hook_handler(void *base, double orig) {
++    (void)base;
 +    const int rg = g_rowgap.load();
 +    if (rg == 0) return orig;
 +    double v = orig + double(rg);
