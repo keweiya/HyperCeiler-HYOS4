@@ -26,6 +26,7 @@ patches/                      补丁，按文件名顺序套用
 | `0009-feat-home-port-miku-folder-backend.patch` | 桌面：内置米客（Pengeek）`libpengeek_native.so`（配置路径改读 `com.sevtinge.hyperceiler`），经 `META-INF/xposed/native_init.list` 随模块加载 |
 | `0010-fix-home-folder-settings-mirror.patch` | 模块：`MikuFolderConfig` 把 HyperCeiler 文件夹偏好镜像写入 `config.txt`，偏好变更/界面停止时立即刷新 |
 | `0011-feat-home-limit-folder-ui-to-miku-options.patch` | 模块：文件夹设置页只保留米客库支持的选项——文件夹列数（3–6）、占满屏幕宽度、标题居中 |
+| `0012-fix-home-restart-launcher-when-folder-config-unreadable-at-boot.patch` | 模块：开机时桌面先于 /storage 挂载启动，米客库读不到 config.txt 会保持原版文件夹布局；检测到该情况后，等 config.txt 可读时自动重启一次桌面进程让其重新读取 |
 
 ### 文件夹功能说明（米客原生库）
 
