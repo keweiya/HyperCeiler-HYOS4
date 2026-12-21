@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: keweiya <58689883+keweiya@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:20:00 +0800
+Subject: [PATCH] fix(home): limit folder column patch to layout column reads
+
+HYOS4 minimal folder mode, plan A: only rewrite the two layout column reads
+that CustoMIUIzer uses for folder layout:
+
+- FolderGridViewGetxController.calGridWidth
+- FolderGridView._buildScrollableGrid
+
+All other 19 column consumers (folder animation, preview snapshot, first
+visible index, item position, drag/scroll helpers) keep the stock column count.
+This keeps the stock folder open/close animation geometry natural while the open
+folder grid still uses the requested 4 columns / full-width layout.
+---
+diff --git a/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp b/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
+index 254f621..0124f12 100644
+--- a/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
++++ b/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
+@@ -461,8 +461,29 @@ bool LocateFeature16(const CodeView& code, LocatedSites* out) {
+     out->colsReadCount = 0;
+     bool overflow = false;
+     uint32_t previous = 0, previousVa = 0;
++    /* HYOS4 minimal folder mode: only the two layout column reads are rewritten,
++     * matching CustoMIUIzer's folder layout. Every animation/preview position
++     * consumer stays on the stock folder column count. */
++    const char* kLayoutOnlyFns[] = {
++        "FolderGridViewGetxController.calGridWidth",
++        "FolderGridView._buildScrollableGrid",
++    };
++    uint32_t layoutVa[2] = {}, layoutEnd[2] = {};
++    for (unsigned i = 0; i < 2; ++i) {
++        uint32_t v = 0, n = 0;
++        if (!SymbolIndex::Instance().Find(kLayoutOnlyFns[i], &v, &n)) continue;
++        uint32_t span = 0;
++        const uint32_t len = SymbolIndex::Instance().SpanFrom(v, &span) ? span : n;
++        if (len != 0) {
++            layoutVa[i] = v;
++            layoutEnd[i] = v + len;
++        }
++    }
+     const bool scanned = ForEachExecWord(code, [&](uint32_t va, uint32_t word) -> bool {
+-        if (previousVa + 4 == va && (previous & ~31u) == out->colsThreadLoad &&
++        bool layoutSite = false;
++        for (unsigned i = 0; i < 2; ++i)
++            if (layoutVa[i] != 0 && va >= layoutVa[i] && va < layoutEnd[i]) layoutSite = true;
++        if (layoutSite && previousVa + 4 == va && (previous & ~31u) == out->colsThreadLoad &&
+             (word & 0xffc00000u) == 0xf9400000u &&
+             ((word >> 10) & 0xfffu) * 8u == colsOffset &&
+             ((word >> 5) & 31u) == (previous & 31u)) {

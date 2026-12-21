@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: keweiya <58689883+keweiya@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 01:10:00 +0800
+Subject: [PATCH] feat(home): limit HyperCeiler folder UI to 米客-supported options
+
+The embedded 米客 folder backend only implements columns, full width and title
+centering. Hide the HyperCeiler-only horizontal padding and row spacing
+controls from the folder settings page so the UI matches what actually works,
+and guard the settings fragment against the removed preferences.
+---
+diff --git a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java b/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
+index aa974f2..d73aee4 100644
+--- a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
++++ b/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
+@@ -94,16 +94,16 @@ public class HomeLayoutSettings extends DashboardFragment {
+         }
+ 
+         BiConsumer<Boolean, Boolean> updateVisibility = (widthEnabled, paddingEnabled) -> {
+-            mPadding.setVisible(widthEnabled);
++            if (mPadding != null) mPadding.setVisible(widthEnabled);
+             if (isPad()) {
+                 boolean showPad = widthEnabled && paddingEnabled;
+-                mPadH.setVisible(showPad);
+-                mPadV.setVisible(showPad);
+-                mPhone.setVisible(false);
++                if (mPadH != null) mPadH.setVisible(showPad);
++                if (mPadV != null) mPadV.setVisible(showPad);
++                if (mPhone != null) mPhone.setVisible(false);
+             } else {
+-                mPhone.setVisible(widthEnabled && paddingEnabled);
+-                mPadH.setVisible(false);
+-                mPadV.setVisible(false);
++                if (mPhone != null) mPhone.setVisible(widthEnabled && paddingEnabled);
++                if (mPadH != null) mPadH.setVisible(false);
++                if (mPadV != null) mPadV.setVisible(false);
+             }
+         };
+ 
+@@ -116,7 +116,7 @@ public class HomeLayoutSettings extends DashboardFragment {
+             return true;
+         });
+ 
+-        mPadding.setOnPreferenceChangeListener((p, v) -> {
++        if (mPadding != null) mPadding.setOnPreferenceChangeListener((p, v) -> {
+             boolean newPadding = (boolean) v;
+             boolean curWidth = getSharedPreferences().getBoolean("prefs_key_home_folder_width", false);
+             updateVisibility.accept(curWidth, newPadding);
+diff --git a/library/core/src/main/res/xml/home_layout.xml b/library/core/src/main/res/xml/home_layout.xml
+index dd3b849..38f45b4 100644
+--- a/library/core/src/main/res/xml/home_layout.xml
++++ b/library/core/src/main/res/xml/home_layout.xml
+@@ -219,42 +219,6 @@
+             android:key="prefs_key_home_folder_width"
+             android:title="@string/home_folder_width_title" />
+ 
+-        <SwitchPreference
+-            android:defaultValue="false"
+-            android:key="prefs_key_home_folder_horizontal_padding_enable"
+-            android:summary="@string/home_folder_horizontal_padding_desc"
+-            android:title="@string/horizontal_margin" />
+-
+-        <SeekBarPreferenceCompat
+-            android:defaultValue="0"
+-            android:key="prefs_key_home_folder_horizontal_padding"
+-            android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
+-            app:defaultValueTitle="@string/array_default"
+-            app:format="%s dp"
+-            app:maxValue="50"
+-            app:showSeekBarValue="true"
+-            app:stepValue="1" />
+-
+-        <SeekBarPreferenceCompat
+-            android:defaultValue="0"
+-            android:key="prefs_key_home_folder_horizontal_padding_pad_h"
+-            android:title="@string/horizontal"
+-            app:defaultValueTitle="@string/array_default"
+-            app:format="%s dp"
+-            app:maxValue="450"
+-            app:showSeekBarValue="true"
+-            app:stepValue="1" />
+-
+-        <SeekBarPreferenceCompat
+-            android:defaultValue="0"
+-            android:key="prefs_key_home_folder_horizontal_padding_pad_v"
+-            android:title="@string/vertical"
+-            app:defaultValueTitle="@string/array_default"
+-            app:format="%s dp"
+-            app:maxValue="200"
+-            app:showSeekBarValue="true"
+-            app:stepValue="1" />
+-
+         <SeekBarPreferenceCompat
+             android:key="prefs_key_home_folder_columns"
+             android:title="@string/home_folder_cols_title"
+@@ -266,22 +230,6 @@
+             app:showSeekBarValue="true"
+             app:stepValue="1" />
+ 
+-        <SwitchPreference
+-            android:defaultValue="false"
+-            android:key="prefs_key_home_folder_vertical_spacing_enable"
+-            android:summary="@string/home_folder_vertical_spacing_desc"
+-            android:title="@string/spacing_margin" />
+-
+-        <SeekBarPreferenceCompat
+-            android:defaultValue="0"
+-            android:dependency="prefs_key_home_folder_vertical_spacing_enable"
+-            android:key="prefs_key_home_folder_vertical_spacing"
+-            android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
+-            app:defaultValueTitle="@string/array_default"
+-            app:format="%s dp"
+-            app:maxValue="100"
+-            app:showSeekBarValue="true"
+-            app:stepValue="1" />
+     </PreferenceCategory>
+ 
+     <!-- Features whose sites are located from the launcher image's own symbol table. -->

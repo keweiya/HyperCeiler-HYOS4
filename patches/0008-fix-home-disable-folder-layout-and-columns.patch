@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: keweiya <58689883+keweiya@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 23:52:00 +0800
+Subject: [PATCH] fix(home): disable HyperCeiler folder layout and column patches (米客 backend)
+
+Scheme 2: disable HyperCeiler HomeTweaks feature 16 (folder columns) and the
+folder layout bank (full-width/title center/cling width/padding) while keeping
+the minimal folder mode that disables all animation/preview banks. Folder
+layout is provided by MikuFolder/米客 native patch instead, so HyperCeiler no
+longer touches folder geometry or animation coordinates.
+---
+--- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
++++ b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
+@@ -3198,6 +3198,7 @@
+ }
+ 
+ bool bind_folder_layout() {
++    if (kHyos4MinimalFolder) return false;
+     if (g_folder_layout_bound) return true;
+     if (g_folder_layout_checked) return false;
+     const uint64_t now = monotonic_ms();
+--- a/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
++++ b/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
+@@ -1668,9 +1668,9 @@
+         out->noClearCount = 0;
+         LocateFeature9(code, out);
+     }
+-    if ((mask & kWantFolderCols) && !out->ok16) {
++    if (false && (mask & kWantFolderCols) && !out->ok16) {
+         LocateFeature16(code, out);
+-    } else if ((mask & kWantFolderCols) && !out->ok16sq) {
++    } else if (false && (mask & kWantFolderCols) && !out->ok16sq) {
+         LocateFeature16Square(code, out);
+     }
+     if ((mask & kWantHideClear) && !out->ok18) {

@@ -10,7 +10,7 @@
 
 ```
 .github/workflows/build.yml   拉上游（默认最新）→ 打补丁 → 构建 → 上传 APK
-patches/                      四个补丁，按文件名顺序套用
+patches/                      补丁，按文件名顺序套用
 ```
 
 ## 补丁内容
@@ -20,7 +20,18 @@ patches/                      四个补丁，按文件名顺序套用
 | `0001-feat-systemui-let-dual-row-signal-stack-with-non-WiFi.patch` | SystemUI：双排信号与「非 WiFi 下始终显示」可叠加，去掉互斥 |
 | `0002-fix-module-stop-flagging-self-built-packages-as-bad-signatures.patch` | 模块：去掉自编译包的「签名校验失败」首页横幅 |
 | `0003-fix-module-declare-static-scope-so-LSPosed-loads-into.patch` | 模块：`staticScope=true` / `minApiVersion=102`，否则 LSPosed 不会注入由 hyos_spawner 拉起的桌面进程，桌面类功能不生效 |
-| `0004-fix-home-bind-folder-geometry-bank.patch` | 桌面：启用文件夹自定义（列数/全宽/标题居中/边距）时同时绑定文件夹图标预览坐标 bank，修正打开文件夹动画图标起点/落点偏移；不再依赖工作区边距开关才能生效 |
+| `0005-fix-home-use-stock-folder-animation.patch` | 桌面：HYOS4 极简文件夹模式——禁用所有改写文件夹预览/动画坐标的常驻 bank，保留系统原版打开/关闭文件夹动画 |
+| `0006-fix-home-limit-folder-column-patch-to-layout.patch` | 桌面：文件夹列数补丁只改布局读取点，动画/预览/索引等其余列数读取保持系统原版 |
+| `0008-fix-home-disable-folder-layout-and-columns.patch` | 桌面：禁用 HyperCeiler 自带的文件夹布局 bank 与列数补丁（交由米客原生库接管） |
+| `0009-feat-home-port-miku-folder-backend.patch` | 桌面：内置米客（Pengeek）`libpengeek_native.so`（配置路径改读 `com.sevtinge.hyperceiler`），经 `META-INF/xposed/native_init.list` 随模块加载 |
+| `0010-fix-home-folder-settings-mirror.patch` | 模块：`MikuFolderConfig` 把 HyperCeiler 文件夹偏好镜像写入 `config.txt`，偏好变更/界面停止时立即刷新 |
+| `0011-feat-home-limit-folder-ui-to-miku-options.patch` | 模块：文件夹设置页只保留米客库支持的选项——文件夹列数（3–6）、占满屏幕宽度、标题居中 |
+
+### 文件夹功能说明（米客原生库）
+
+- 设置入口：HyperCeiler → 桌面 → 文件夹（列数 / 占满屏幕宽度 / 标题位置）。
+- 配置链路：HyperCeiler 偏好 → `MikuFolderConfig` → `/storage/emulated/0/Android/media/com.sevtinge.hyperceiler/config.txt`（`PengeekNativeConfig/1` 格式，字段 `folder_columns`、`folder_width`、`folder_title_center`）→ 桌面进程启动时由米客原生库读取并 patch。
+- 改完设置后**只需重启桌面**（杀 `com.miui.home`），无需重启手机。
 
 > 原先的四个补丁已被上游吸收，已从本仓库移除：
 >

@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: keweiya <58689883+keweiya@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 21:40:00 +0800
+Subject: [PATCH] fix(home): use stock folder animation for folder customization
+
+HYOS4 minimal folder mode: keep folder column/full-width/title/padding layout
+patches, but disable every always-on bank that rewrites the launcher's folder
+preview/animation coordinates:
+
+- folder_preview_return (FolderIconGetxController.calOriginPreviewIconLoc 3 sites)
+- folder preview bank + probe (FolderAnimController/_setGridEndLoc etc.)
+- folder geometry bank (getCellPosition/calOriginPreviewIconLoc)
+- big folder size bank (calItemSize/folderIconSize)
+- folder close animation scale, app return scale, folder icon scale/medium folder geometry
+- HomeTweaks folder square-height fix
+
+This mirrors CustoMIUIzer's folder handling: only layout values change, while
+FolderAnimController and preview icon coordinates stay stock. Stops the folder
+open/close icon offset that persisted even with default HyperCeiler folder settings.
+---
+diff --git a/app/src/main/cpp/targets/home/home_layout_hooks.cpp b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
+index f9ad653..77d3ebb 100644
+--- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
++++ b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
+@@ -88,6 +88,11 @@ extern "C" void hc_home_diagnostic_sample();
+ // symbol table, so these are values only - no addresses cross this boundary.
+ #include "targets/home/tweaks/blob.h"
+ #include "targets/home/tweaks/image.h"
++
++/* HYOS4 minimal folder mode: keep the launcher's stock folder open/close animation.
++ * Folder layout (columns/full-width/title/padding) stays, but every bank that rewrites
++ * FolderAnimController / FolderIconGetxController preview coordinates is disabled. */
++static constexpr bool kHyos4MinimalFolder = true;
+ namespace home_layout_engine {
+ void PushLayoutConfig(const Config &config);
+ bool PrimeLayoutConfig(const Config &config);
+@@ -2978,6 +2983,7 @@ bool bind_grid_autofit() {
+ // Correlate the folder delegate with its actual constrained Flutter layout.
+ // Amend fresh Offsets and frame-local scale endpoints; every Dart call/GC PC stays put.
+ bool bind_folder_preview() {
++    if (kHyos4MinimalFolder) return false;
+     if (g_folder_preview_bound) return true;
+     if (g_folder_preview_checked || !g_dart
+         || !folder_preview_requested(__atomic_load_n(&hc_folder_layout_requested, __ATOMIC_ACQUIRE))) return false;
+@@ -3119,6 +3125,7 @@ bool folder_probe_requested() {
+ }
+ 
+ bool bind_folder_probe() {
++    if (kHyos4MinimalFolder) return false;
+     if (g_folder_probe_bound) return true;
+     if (g_folder_probe_checked || !g_dart) return false;
+     if (!folder_probe_requested()) return false;
+@@ -3448,6 +3455,7 @@ home_layout::BigFolderSizeSites g_big_folder_size_fields{};
+ bool g_big_folder_size_bound = false, g_big_folder_size_checked = false;
+ uintptr_t g_big_folder_size_begin = 0, g_big_folder_size_end = 0;
+ bool bind_big_folder_size() {
++    if (kHyos4MinimalFolder) return false;
+     if(g_big_folder_size_bound)return true;
+     if(!g_dart||g_big_folder_size_checked)return false;
+     resolve_grid_fields(home_layout::kDropGeometrySymbol);
+@@ -3504,6 +3512,7 @@ bool bind_big_folder_size() {
+ bool g_folder_geometry_checked=false;
+ home_layout::FolderGeometryContract g_folder_geometry_contract{};
+ void bind_folder_geometry() {
++    if (kHyos4MinimalFolder) return;
+     resolve_grid_fields(home_layout::kDropGeometrySymbol);
+     if (!g_grid_field.usable() || g_slots[kFolderGeometrySlotBase].address != 0 || !g_dart || g_folder_geometry_checked) return;
+     const char* names[]={"WidgetPositionUtil.getCellPosition","FolderIconGetxController.calOriginPreviewIconLoc",
+@@ -4042,6 +4051,7 @@ bool bind_desktop_icon_render() {
+ }
+ 
+ bool bind_folder_animation_scale() {
++    if(kHyos4MinimalFolder)return false;
+     if(!g_dart)return scale_bind_failure(0,1,"Dart image not available yet");
+     if(g_slots[kFolderAnimScaleSlotBase].address)return true;
+     if(!ensure_runtime_features()||!g_runtime_features.close)
+@@ -4066,6 +4076,7 @@ bool bind_folder_animation_scale() {
+ }
+ 
+ bool bind_folder_app_return_scale() {
++    if(kHyos4MinimalFolder)return false;
+     if(!g_dart)return scale_bind_failure(6,1,"Dart image not available yet");
+     if(g_slots[kFolderReturnScaleSlotBase].address)return true;
+     if(!ensure_runtime_features()||!g_runtime_features.app_return)
+@@ -4104,6 +4115,7 @@ bool bind_dock_position() {
+ }
+ 
+ bool bind_folder_preview_return() {
++    if(kHyos4MinimalFolder)return false;
+     if(!g_dart||g_first_render_discovery)return false;
+     if(g_slots[kFolderPreviewReturnSlotBase].address)return true;
+     if(!ensure_runtime_features()||!g_runtime_features.preview_return) {
+@@ -4166,6 +4178,7 @@ bool bind_widget_scale() {
+ }
+ 
+ bool bind_folder_icon_scale() {
++    if (kHyos4MinimalFolder) return false;
+     if(g_dart&&ensure_runtime_features()&&g_runtime_features.closed_size&&!g_slots[kFolderClosedSizeSlot].address) {
+         const auto& f=*g_runtime_features.closed_size;
+         uintptr_t address=0;nhk::CodeSource source{};Words words{};
+@@ -5435,6 +5448,13 @@ bool bind_recent() {
+ }
+ 
+ size_t arm_hooks(std::vector<size_t> &order) {
++    if (kHyos4MinimalFolder) {
++        static bool reported = false;
++        if (!reported) {
++            reported = true;
++            __android_log_print(ANDROID_LOG_INFO, kTag, "hyos4 minimal folder: preview/animation banks disabled; stock folder animation retained");
++        }
++    }
+     if(hc_recents_haptic_changed())g_aux_bind_retry.reset();
+     if(g_aux_bind_retry.due(monotonic_ms())) {
+         (void)bind_report();
+diff --git a/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp b/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
+index 7c0cef4..254f621 100644
+--- a/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
++++ b/app/src/main/cpp/targets/home/tweaks/ht_plan.cpp
+@@ -20,6 +20,9 @@ bool gForceSymbolOnly = false;
+ constexpr uint32_t kFolderColsOrigSmi = 8;
+ constexpr uint32_t kFolderColsOfficial = kFolderColsOrigSmi / 2u;
+ 
++/* HYOS4 minimal folder mode: keep the stock folder icon size/height; no square-height patch. */
++constexpr bool kFolderSquareHeightFix = false;
++
+ 
+ 
+ void SetWhy(char* buf, size_t cap, const char* fmt, ...) {
+@@ -1204,7 +1207,7 @@ void DeriveFeature16(const CodeView& code, const Config& cfg, const LocatedSites
+             replacement, "文件夹列数：动态静态字段消费者使用用户设定值"});
+     }
+ 
+-    if (cols != kFolderColsOfficial) {
++    if (kFolderSquareHeightFix && cols != kFolderColsOfficial) {
+         /*
+          * 7695 排查结论：关闭动画的图标错位与正方形修正无关（禁用它后错位依旧）——
+          * 原始动画源坐标使用未约束格宽；home_layout_hooks 的三槽 bank 现在以实际 SliverGrid
