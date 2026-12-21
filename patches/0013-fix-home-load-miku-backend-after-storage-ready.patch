@@ -1,0 +1,122 @@
+diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
+index 6b8b6f7..f3698cf 100644
+--- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
++++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
+@@ -13,6 +13,7 @@
+ #include "home_native_window_observer.h"
+ #include <dlfcn.h>
+ #include <jni.h>
++#include <signal.h>
+ #include <sys/system_properties.h>
+ #include <unistd.h>
+ 
+@@ -20,7 +21,9 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstring>
++#include <string>
+ #include <string_view>
++#include <thread>
+ #include "native_home_entry.h"
+ #ifdef HYPERCEILER_HYOS_BACKEND
+ #include "targets/hyos/hyos_control.h"
+@@ -527,6 +530,84 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+     return native_status();
+ }
+ 
++namespace {
++/*
++ * 米客 (Pengeek) folder hooks read their config file exactly once, when their library loads.
++ * At boot the launcher process can start before /storage is mounted, so that read fails and the
++ * folder layout (columns / full width / title center) stays stock for the whole session. Instead
++ * of letting LSPosed load libpengeek_native.so unconditionally at process start (it is no longer
++ * listed in native_init.list), load it here as soon as the config file is readable: right away
++ * when storage is already up, otherwise from a background thread. The 米客 patches are applied to
++ * the launcher's Flutter image code and only take effect when a folder is opened, so a late load
++ * needs no process restart and stays invisible to the user.
++ */
++constexpr char kMikuFolderConfigPath[] =
++    "/storage/emulated/0/Android/media/com.sevtinge.hyperceiler/config.txt";
++constexpr char kMikuNativeLibName[] = "libpengeek_native.so";
++
++bool miku_folder_config_readable() {
++    return access(kMikuFolderConfigPath, R_OK) == 0;
++}
++
++std::string miku_native_lib_path() {
++    Dl_info info{};
++    if (dladdr(reinterpret_cast<void *>(&miku_native_lib_path), &info) == 0
++        || info.dli_fname == nullptr) return {};
++    std::string path(info.dli_fname);
++    const auto slash = path.find_last_of('/');
++    if (slash == std::string::npos) return {};
++    path.resize(slash + 1);
++    path += kMikuNativeLibName;
++    return path;
++}
++
++void load_miku_folder_backend(NativeApiEntries entries) {
++    const std::string path = miku_native_lib_path();
++    if (path.empty()) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "miku backend path unresolved");
++        return;
++    }
++    void *handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
++    if (handle == nullptr) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
++            "miku backend dlopen failed path=%s error=%s", path.c_str(), dlerror());
++        return;
++    }
++    using MikuNativeInit = NativeOnModuleLoaded (*)(const NativeApiEntries *);
++    auto init = reinterpret_cast<MikuNativeInit>(dlsym(handle, "native_init"));
++    if (init == nullptr) {
++        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "miku backend native_init missing");
++        return;
++    }
++    const NativeOnModuleLoaded loaded = init(&entries);
++    (void) loaded;
++    __android_log_print(ANDROID_LOG_INFO, kLogTag,
++        "miku backend loaded after launcher init (config readable)");
++}
++
++void miku_folder_backend_start(const NativeApiEntries *entries) {
++    if (entries == nullptr) return;
++    const NativeApiEntries copy = *entries;
++    if (miku_folder_config_readable()) {
++        load_miku_folder_backend(copy);
++        return;
++    }
++    __android_log_print(ANDROID_LOG_INFO, kLogTag,
++        "miku folder config unreadable at launcher init; deferring miku backend until storage is ready");
++    std::thread([copy] {
++        for (int i = 0; i < 1200; ++i) {
++            usleep(100 * 1000);
++            if (miku_folder_config_readable()) {
++                __android_log_print(ANDROID_LOG_INFO, kLogTag,
++                    "miku folder config readable after %d ms; loading miku backend", (i + 1) * 100);
++                load_miku_folder_backend(copy);
++                return;
++            }
++        }
++    }).detach();
++}
++}  // namespace
++
+ extern "C" [[gnu::visibility("default")]] [[gnu::used]]
+ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+     if (entries == nullptr || entries->hook_func == nullptr) return nullptr;
+@@ -578,6 +659,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+ #endif
+     // Retaining the callback is harmless in unrelated scoped processes and is
+     // required when HYOS specializes a process after native_init returned.
++    if (is_launcher_process()) miku_folder_backend_start(entries);
+     return on_library_loaded;
+ }
+ 
+diff --git a/library/libhook/src/main/resources/META-INF/xposed/native_init.list b/library/libhook/src/main/resources/META-INF/xposed/native_init.list
+index 9754ba1..2e33d24 100644
+--- a/library/libhook/src/main/resources/META-INF/xposed/native_init.list
++++ b/library/libhook/src/main/resources/META-INF/xposed/native_init.list
+@@ -1,2 +1 @@
+ libHyperCeilerNative.so
+-libpengeek_native.so
