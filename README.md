@@ -22,11 +22,7 @@ patches/                      补丁，按文件名顺序套用
 | `0003-fix-module-declare-static-scope-so-LSPosed-loads-into.patch` | 模块：`staticScope=true` / `minApiVersion=102`，否则 LSPosed 不会注入由 hyos_spawner 拉起的桌面进程，桌面类功能不生效 |
 | `0005-fix-home-use-stock-folder-animation.patch` | 桌面：HYOS4 极简文件夹模式——禁用所有改写文件夹预览/动画坐标的常驻 bank，保留系统原版打开/关闭文件夹动画 |
 | `0006-fix-home-limit-folder-column-patch-to-layout.patch` | 桌面：文件夹列数补丁只改布局读取点，动画/预览/索引等其余列数读取保持系统原版 |
-| `0008-fix-home-disable-folder-layout-and-columns.patch` | 桌面：禁用 HyperCeiler 自带的文件夹布局 bank 与列数补丁（交由米客原生库接管） |
-| `0009-feat-home-port-miku-folder-backend.patch` | 桌面：内置米客（Pengeek）`libpengeek_native.so`（配置路径改读 `com.sevtinge.hyperceiler`），经 `META-INF/xposed/native_init.list` 随模块加载 |
-| `0010-fix-home-folder-settings-mirror.patch` | 模块：`MikuFolderConfig` 把 HyperCeiler 文件夹偏好镜像写入 `config.txt`，偏好变更/界面停止时立即刷新 |
-| `0011-feat-home-limit-folder-ui-to-miku-options.patch` | 模块：文件夹设置页只保留米客库支持的选项——文件夹列数（3–6）、占满屏幕宽度、标题居中 |
-| `0013-fix-home-load-miku-backend-after-storage-ready.patch` | 桌面：米客库配置改读桌面自身 DE 目录副本（`/data/user_de/0/com.miui.home/files/hc_folder_config.txt`，开机解锁前也可读），启动时先把 HyperCeiler 的 config.txt 同步过去；不再由 LSPosed 在进程启动时无条件加载米客库，改由 `libHyperCeilerNative` 在配置可读时 `dlopen` 并转发库加载回调——开机即生效、无需重启桌面、用户无感 |
+| `0008-fix-home-disable-folder-layout-and-columns.patch` | 桌面：禁用 HyperCeiler 自带的文件夹布局 bank 与列数补丁（由下方 0014 的独立原生补丁接管） |
 
 ### 文件夹功能说明（米客原生库）
 
