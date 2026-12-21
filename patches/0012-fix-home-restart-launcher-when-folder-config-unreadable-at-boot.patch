@@ -1,5 +1,5 @@
 diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
-index b7bcf8c..b757008 100644
+index b7bcf8c..d824c28 100644
 --- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
 +++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
 @@ -17,6 +17,7 @@ import com.sevtinge.hyperceiler.common.log.ModuleLog;
@@ -10,7 +10,7 @@ index b7bcf8c..b757008 100644
  import java.util.concurrent.atomic.AtomicBoolean;
  import java.util.concurrent.atomic.AtomicLong;
  
-@@ -31,6 +32,49 @@ public final class HomeLayoutLocalRuntime {
+@@ -31,6 +32,60 @@ public final class HomeLayoutLocalRuntime {
      private static native void nativeBegin();
      private static native boolean nativePublish(Parcel snapshot, long revision);
  
@@ -27,6 +27,17 @@ index b7bcf8c..b757008 100644
 +    private static final int FOLDER_CONFIG_POLL_MAX = 300;
 +    private static final AtomicBoolean folderWatchStarted = new AtomicBoolean();
 +
++    private static String currentProcessName() {
++        try {
++            byte[] raw = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/self/cmdline"));
++            int end = 0;
++            while (end < raw.length && raw[end] != 0) ++end;
++            return new String(raw, 0, end, java.nio.charset.StandardCharsets.UTF_8);
++        } catch (Throwable ignored) {
++            return null;
++        }
++    }
++
 +    private static boolean folderConfigReadable() {
 +        try {
 +            File file = new File(FOLDER_CONFIG_PATH);
@@ -38,7 +49,7 @@ index b7bcf8c..b757008 100644
 +
 +    /** Called from the launcher process module entry; must not block the caller. */
 +    public static void watchFolderConfigAfterBoot() {
-+        if (!"com.miui.home".equals(android.app.Application.getProcessName())) return;
++        if (!"com.miui.home".equals(currentProcessName())) return;
 +        if (!folderWatchStarted.compareAndSet(false, true)) return;
 +        if (folderConfigReadable()) return;
 +        ModuleLog.i(TAG, "folder config unreadable at launcher start; waiting for storage to restart launcher once");
