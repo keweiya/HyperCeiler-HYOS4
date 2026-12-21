@@ -1,5 +1,5 @@
 diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
-index b7bcf8c..0ec1ecb 100644
+index b7bcf8c..b757008 100644
 --- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
 +++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/HomeLayoutLocalRuntime.java
 @@ -17,6 +17,7 @@ import com.sevtinge.hyperceiler.common.log.ModuleLog;
@@ -10,7 +10,7 @@ index b7bcf8c..0ec1ecb 100644
  import java.util.concurrent.atomic.AtomicBoolean;
  import java.util.concurrent.atomic.AtomicLong;
  
-@@ -31,6 +32,48 @@ public final class HomeLayoutLocalRuntime {
+@@ -31,6 +32,49 @@ public final class HomeLayoutLocalRuntime {
      private static native void nativeBegin();
      private static native boolean nativePublish(Parcel snapshot, long revision);
  
@@ -38,6 +38,7 @@ index b7bcf8c..0ec1ecb 100644
 +
 +    /** Called from the launcher process module entry; must not block the caller. */
 +    public static void watchFolderConfigAfterBoot() {
++        if (!"com.miui.home".equals(android.app.Application.getProcessName())) return;
 +        if (!folderWatchStarted.compareAndSet(false, true)) return;
 +        if (folderConfigReadable()) return;
 +        ModuleLog.i(TAG, "folder config unreadable at launcher start; waiting for storage to restart launcher once");
@@ -60,18 +61,16 @@ index b7bcf8c..0ec1ecb 100644
          if (!registered.compareAndSet(false, true)) return;
          BaseHook.runOnApplicationAttach(context -> {
 diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
-index ccd35d3..0130702 100644
+index ccd35d3..f514cee 100644
 --- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
 +++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
-@@ -203,6 +203,11 @@ object NativeHomeHooksOS4 {
+@@ -203,6 +203,9 @@ object NativeHomeHooksOS4 {
              loadLibrary()
              libraryLoaded = true
              runCatching { nativeFlushLogs() }
 +            // 米客 folder hooks read their config file once at library load; a boot-time
 +            // launcher starts before /storage is mounted and would keep stock folder layout.
-+            if (processName == "com.miui.home") {
-+                HomeLayoutLocalRuntime.watchFolderConfigAfterBoot()
-+            }
++            HomeLayoutLocalRuntime.watchFolderConfigAfterBoot()
              stage("library loaded name=$LIBRARY")
          } catch (t: Throwable) {
              failure = t
