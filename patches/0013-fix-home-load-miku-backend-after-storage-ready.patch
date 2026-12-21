@@ -1,5 +1,5 @@
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
-index 6b8b6f7..f3698cf 100644
+index 6b8b6f7..ede28de 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 +++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 @@ -13,6 +13,7 @@
@@ -20,7 +20,32 @@ index 6b8b6f7..f3698cf 100644
  #include "native_home_entry.h"
  #ifdef HYPERCEILER_HYOS_BACKEND
  #include "targets/hyos/hyos_control.h"
-@@ -527,6 +530,84 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+@@ -73,6 +76,10 @@ using NativeApiEntries = home_native::ApiEntries;
+ 
+ HookFunction g_hook_function = nullptr;
+ UnhookFunction g_unhook_function = nullptr;
++// 米客's native_init returns a "module loaded" callback that it needs to receive for
++// each library load (its remaining init - manifest query, hooks, folder patches - runs
++// from there). Forward LSPosed's library-loaded notifications to it.
++std::atomic<NativeOnModuleLoaded> g_miku_on_loaded{nullptr};
+ std::atomic_bool g_property_hook_installed = false;
+ #ifndef HYPERCEILER_HYOS_BACKEND
+ std::atomic_bool g_process_name_hook_installed = false;
+@@ -314,8 +321,12 @@ void install_property_hook() {
+         "HyperOS 4 launcher property hooks installed");
+ }
+ 
+-void on_library_loaded(const char *name, void *) {
++void on_library_loaded(const char *name, void *handle) {
+     if (name == nullptr || native_installation_blocked()) return;
++    if (is_launcher_process()) {
++        const NativeOnModuleLoaded miku = g_miku_on_loaded.load(std::memory_order_acquire);
++        if (miku != nullptr) miku(name, handle);
++    }
+     const bool launcher = is_launcher_process();
+ #ifdef HYPERCEILER_HYOS_BACKEND
+     // Loader notifications are drained by the control worker. The exact Dart
+@@ -527,6 +538,85 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
      return native_status();
  }
  
@@ -38,6 +63,7 @@ index 6b8b6f7..f3698cf 100644
 +constexpr char kMikuFolderConfigPath[] =
 +    "/storage/emulated/0/Android/media/com.sevtinge.hyperceiler/config.txt";
 +constexpr char kMikuNativeLibName[] = "libpengeek_native.so";
++
 +
 +bool miku_folder_config_readable() {
 +    return access(kMikuFolderConfigPath, R_OK) == 0;
@@ -74,9 +100,9 @@ index 6b8b6f7..f3698cf 100644
 +        return;
 +    }
 +    const NativeOnModuleLoaded loaded = init(&entries);
-+    (void) loaded;
++    g_miku_on_loaded.store(loaded, std::memory_order_release);
 +    __android_log_print(ANDROID_LOG_INFO, kLogTag,
-+        "miku backend loaded after launcher init (config readable)");
++        "miku backend loaded after launcher init (config readable) callback=%d", loaded != nullptr);
 +}
 +
 +void miku_folder_backend_start(const NativeApiEntries *entries) {
@@ -105,7 +131,7 @@ index 6b8b6f7..f3698cf 100644
  extern "C" [[gnu::visibility("default")]] [[gnu::used]]
  NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
      if (entries == nullptr || entries->hook_func == nullptr) return nullptr;
-@@ -578,6 +659,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+@@ -578,6 +668,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
  #endif
      // Retaining the callback is harmless in unrelated scoped processes and is
      // required when HYOS specializes a process after native_init returned.
