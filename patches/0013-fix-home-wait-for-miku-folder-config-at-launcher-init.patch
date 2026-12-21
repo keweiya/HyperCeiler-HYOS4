@@ -1,0 +1,81 @@
+diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
+index 6b8b6f7..ce3da5b 100644
+--- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
++++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
+@@ -13,6 +13,7 @@
+ #include "home_native_window_observer.h"
+ #include <dlfcn.h>
+ #include <jni.h>
++#include <signal.h>
+ #include <sys/system_properties.h>
+ #include <unistd.h>
+ 
+@@ -21,6 +22,7 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <string_view>
++#include <thread>
+ #include "native_home_entry.h"
+ #ifdef HYPERCEILER_HYOS_BACKEND
+ #include "targets/hyos/hyos_control.h"
+@@ -527,6 +529,52 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+     return native_status();
+ }
+ 
++namespace {
++/*
++ * 米客 (Pengeek) folder hooks read their config file exactly once, when their library loads
++ * (native_init.list order puts libpengeek_native.so right after this one). Right after boot the
++ * launcher process starts before /storage is mounted, so that read fails and the folder layout
++ * (columns / full width / title center) stays stock for the whole session. Wait briefly here for
++ * the file; if it is still missing, arm a background thread that restarts this process once the
++ * file becomes readable so the native folder hooks re-read it.
++ */
++constexpr char kMikuFolderConfigPath[] =
++    "/storage/emulated/0/Android/media/com.sevtinge.hyperceiler/config.txt";
++
++bool miku_folder_config_readable() {
++    return access(kMikuFolderConfigPath, R_OK) == 0;
++}
++
++void miku_folder_config_boot_wait() {
++    if (miku_folder_config_readable()) return;
++    __android_log_print(ANDROID_LOG_WARN, kLogTag,
++        "miku folder config unreadable at launcher init; waiting for /storage");
++    for (int i = 0; i < 150; ++i) {
++        usleep(100 * 1000);
++        if (miku_folder_config_readable()) {
++            __android_log_print(ANDROID_LOG_INFO, kLogTag,
++                "miku folder config readable after %d ms; native folder hooks can load",
++                (i + 1) * 100);
++            return;
++        }
++    }
++    __android_log_print(ANDROID_LOG_WARN, kLogTag,
++        "miku folder config still unreadable; will restart launcher once it appears");
++    std::thread([] {
++        for (int i = 0; i < 600; ++i) {
++            if (miku_folder_config_readable()) {
++                usleep(1500 * 1000);
++                __android_log_print(ANDROID_LOG_INFO, kLogTag,
++                    "miku folder config appeared; restarting launcher so native folder hooks re-read it");
++                kill(getpid(), SIGTERM);
++                return;
++            }
++            usleep(1000 * 1000);
++        }
++    }).detach();
++}
++}  // namespace
++
+ extern "C" [[gnu::visibility("default")]] [[gnu::used]]
+ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+     if (entries == nullptr || entries->hook_func == nullptr) return nullptr;
+@@ -578,6 +626,7 @@ NativeOnModuleLoaded native_init(const NativeApiEntries *entries) {
+ #endif
+     // Retaining the callback is harmless in unrelated scoped processes and is
+     // required when HYOS specializes a process after native_init returned.
++    if (is_launcher_process()) miku_folder_config_boot_wait();
+     return on_library_loaded;
+ }
+ 
