@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..76184f0
+index 0000000..d622a90
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,958 @@
+@@ -0,0 +1,956 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -720,12 +720,10 @@ index 0000000..76184f0
 +        }
 +        fixed = cur;
 +    }
-+    // Use the launcher's own computed height: it already tracks the current row spacing
-+    // (rowsp clamps the spacing at 0, so a -20 delta is effectively only -12 per gap).
-+    // Earlier the height was forced to 624.765 and the item count clamped to 24; that left
-+    // the folder un-scrollable, and a naive 624.765 + 5*rowgap made the viewport 40px too
-+    // short (the 6th row got clipped). Keep orig, capped at the 6-row default.
-+    if (fixed > 1.0 && orig > fixed) orig = fixed;
++    // Plan B: height follows the content. Return the launcher's own computed height
++    // unchanged (it already tracks the current row spacing), so every row the folder
++    // holds is laid out inside the viewport: no half-clipped extra row flashing in during
++    // the open animation, and no scrollable overflow to hide.
 +    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f -> %.3f rowgap=%d", n, orig, fixed,
 +                     orig, g_rowgap.load());
 +    return orig;
