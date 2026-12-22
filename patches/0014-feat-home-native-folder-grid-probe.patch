@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..00353e8
+index 0000000..6b4b89b
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,976 @@
+@@ -0,0 +1,979 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -961,7 +961,10 @@ index 0000000..00353e8
 +    // Row spacing is user adjustable again via the 0x3b field hook.
 +    install_row_spacing_hooks(debug);
 +    install_grid_height_override(debug);
-+    install_grid_count_clamp(debug);
++    // grid-count clamp removed: clamping getCount to 24 (6 rows) left the SliverGrid with
++    // exactly as many children as the viewport holds, so folders with more apps could no
++    // longer be scrolled vertically. The viewport height is still fixed (624.765) so the
++    // folder shows 6 rows at a time and the surplus rows scroll.
 +    restore_rx_pages();
 +}
 +
