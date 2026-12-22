@@ -960,6 +960,22 @@ index 0000000..fe88667
 +}  // namespace
 +
 +extern "C" void hc_folder_probe_on_library(const char *name) { probe_on_library_loaded(name); }
+diff --git a/app/src/main/cpp/targets/home/home_layout_hooks.cpp b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
+index 47d7541..ddba992 100644
+--- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
++++ b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
+@@ -3198,7 +3198,10 @@ bool bind_folder_title_center() {
+ }
+ 
+ bool bind_folder_layout() {
+-    if (kHyos4MinimalFolder) return false;
++    if (kHyos4MinimalFolder) {
++        if (g_folder_layout_bound) return true;
++        return bind_folder_title_center();
++    }
+     if (g_folder_layout_bound) return true;
+     if (g_folder_layout_checked) return false;
+     const uint64_t now = monotonic_ms();
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 index 6b8b6f7..23d35d1 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
