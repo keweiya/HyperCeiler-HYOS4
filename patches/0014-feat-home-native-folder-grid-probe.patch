@@ -12,10 +12,10 @@ index fa76429..d7b5cb6 100644
      targets/home/home_layout_hooks.cpp
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..db519d4
+index 0000000..fe88667
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,938 @@
+@@ -0,0 +1,944 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -245,6 +245,19 @@ index 0000000..db519d4
 +// Locate libapp.so base address and the launcher APK path.
 +// ---------------------------------------------------------------------------
 +uintptr_t g_libapp_base = 0;
++// Pages we temporarily make writable to patch; restored to R-X at the end of apply,
++// because HyperCeiler's own Dart image discovery requires the libapp text mappings
++// to be executable-and-not-writable.
++std::vector<uintptr_t> g_rwx_pages;
++bool make_page_rwx(uintptr_t page) {
++    if (mprotect(reinterpret_cast<void *>(page), 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
++    g_rwx_pages.push_back(page);
++    return true;
++}
++void restore_rx_pages() {
++    for (uintptr_t page : g_rwx_pages) mprotect(reinterpret_cast<void *>(page), 4096, PROT_READ | PROT_EXEC);
++    g_rwx_pages.clear();
++}
 +// Tunables (also settable from the module's own SettingsActivity via config file;
 +// fall back to system properties when no file is readable).
 +std::atomic<int> g_cols{4};
@@ -378,7 +391,7 @@ index 0000000..db519d4
 +bool install_width_hook(uintptr_t base, uintptr_t site, uint64_t cave_va) {
 +    const uintptr_t cave = base + uintptr_t(cave_va);
 +    const uintptr_t cave_page = cave & ~uintptr_t(4095);
-+    if (mprotect(reinterpret_cast<void *>(cave_page), 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(cave_page)) {
 +        LOGE("width hook: mprotect cave failed errno=%d", errno);
 +        return false;
 +    }
@@ -397,7 +410,7 @@ index 0000000..db519d4
 +    }
 +    const uint32_t branch = 0x14000000u | (uint32_t((delta >> 2) & 0x03ffffff));
 +    const uintptr_t site_page = site & ~uintptr_t(4095);
-+    if (mprotect(reinterpret_cast<void *>(site_page), 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(site_page)) {
 +        LOGE("width hook: mprotect site failed errno=%d", errno);
 +        return false;
 +    }
@@ -430,8 +443,7 @@ index 0000000..db519d4
 +        LOGW("viewport: unexpected branch word %08x; skip", orig);
 +        return;
 +    }
-+    if (mprotect(reinterpret_cast<void *>(site & ~uintptr_t(4095)), 4096,
-+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(site & ~uintptr_t(4095))) {
 +        LOGE("viewport: mprotect failed errno=%d", errno);
 +        return;
 +    }
@@ -488,8 +500,7 @@ index 0000000..db519d4
 +            LOGW("rowcap: %s @ +%#x unexpected %08x (want %08x); skip", pt.what, pt.off, cur, pt.expect);
 +            continue;
 +        }
-+        if (mprotect(reinterpret_cast<void *>(site & ~uintptr_t(4095)), 4096,
-+                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++        if (!make_page_rwx(site & ~uintptr_t(4095))) {
 +            LOGE("rowcap: mprotect failed errno=%d", errno);
 +            continue;
 +        }
@@ -563,8 +574,7 @@ index 0000000..db519d4
 +             reinterpret_cast<void *>(site), cur, expect);
 +        return false;
 +    }
-+    if (mprotect(reinterpret_cast<void *>(cave & ~uintptr_t(4095)), 4096,
-+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(cave & ~uintptr_t(4095))) {
 +        LOGE("stub: mprotect cave failed errno=%d", errno);
 +        return false;
 +    }
@@ -579,8 +589,7 @@ index 0000000..db519d4
 +        LOGE("stub: branch out of range"); return false;
 +    }
 +    const uint32_t branch = 0x14000000u | uint32_t((delta >> 2) & 0x03ffffff);
-+    if (mprotect(reinterpret_cast<void *>(site & ~uintptr_t(4095)), 4096,
-+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(site & ~uintptr_t(4095))) {
 +        LOGE("stub: mprotect site failed errno=%d", errno); return false;
 +    }
 +    *reinterpret_cast<uint32_t *>(site) = branch;
@@ -711,8 +720,7 @@ index 0000000..db519d4
 +        const uint32_t cur = *reinterpret_cast<const uint32_t *>(site);
 +        if (cur != 0xd65f03c0u) { LOGW("gridheight: ret site +%#x word %08x unexpected", off, cur); continue; }
 +        const uintptr_t cave = g_libapp_base + g_width_cave_va + 0x600 + uintptr_t(slot) * 0x60;
-+        if (mprotect(reinterpret_cast<void *>(cave & ~uintptr_t(4095)), 4096,
-+                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0) continue;
++        if (!make_page_rwx(cave & ~uintptr_t(4095))) continue;
 +        memcpy(reinterpret_cast<void *>(cave), kGridHeightStubWords, sizeof(kGridHeightStubWords));
 +        const uint64_t h = uint64_t(reinterpret_cast<uintptr_t>(&gridheight_handler));
 +        memcpy(reinterpret_cast<void *>(cave + 0x20), &h, 8);
@@ -720,8 +728,7 @@ index 0000000..db519d4
 +        const int64_t delta = int64_t(cave) - int64_t(site);
 +        if ((delta & 3) != 0 || delta > 0x7fffffc || delta < -0x8000000) continue;
 +        const uint32_t br = 0x14000000u | uint32_t((delta >> 2) & 0x03ffffff);
-+        if (mprotect(reinterpret_cast<void *>(site & ~uintptr_t(4095)), 4096,
-+                     PROT_READ | PROT_WRITE | PROT_EXEC) != 0) continue;
++        if (!make_page_rwx(site & ~uintptr_t(4095))) continue;
 +        *reinterpret_cast<uint32_t *>(site) = br;
 +        __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
 +        LOGI("gridheight: hooked ret +%#x -> fixed height override", off);
@@ -751,8 +758,7 @@ index 0000000..db519d4
 +    const uint32_t cur = *reinterpret_cast<const uint32_t *>(site);
 +    if (cur != 0x97d1dd56u) { LOGW("gridcount: unexpected word %08x; skip", cur); return; }
 +    const uintptr_t cave = g_libapp_base + g_width_cave_va + 0x500;
-+    if (mprotect(reinterpret_cast<void *>(cave & ~uintptr_t(4095)), 4096,
-+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return;
++    if (!make_page_rwx(cave & ~uintptr_t(4095))) return;
 +    memcpy(reinterpret_cast<void *>(cave), kGc24StubWords, sizeof(kGc24StubWords));
 +    const uint64_t getcount = uint64_t(g_libapp_base + 0x8e7368);
 +    const uint64_t ret = uint64_t(g_libapp_base + 0x146fe14);
@@ -762,8 +768,7 @@ index 0000000..db519d4
 +    const int64_t delta = int64_t(cave) - int64_t(site);
 +    if ((delta & 3) != 0 || delta > 0x7fffffc || delta < -0x8000000) return;
 +    const uint32_t bl = 0x94000000u | uint32_t((delta >> 2) & 0x03ffffff);
-+    if (mprotect(reinterpret_cast<void *>(site & ~uintptr_t(4095)), 4096,
-+                 PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return;
++    if (!make_page_rwx(site & ~uintptr_t(4095))) return;
 +    *reinterpret_cast<uint32_t *>(site) = bl;
 +    __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
 +    LOGI("gridcount: hooked getCount call -> clamp 24 (6 rows x 4 cols)");
@@ -903,7 +908,7 @@ index 0000000..db519d4
 +    }
 +    const uint32_t patched = 0xd2800000u | (uint32_t(cols * 2) << 5);  // movz x0, #(cols*2)
 +    const uintptr_t page = site & ~uintptr_t(4095);
-+    if (mprotect(reinterpret_cast<void *>(page), 4096, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
++    if (!make_page_rwx(page)) {
 +        LOGE("apply: mprotect failed errno=%d", errno);
 +        return;
 +    }
@@ -942,6 +947,7 @@ index 0000000..db519d4
 +    install_row_spacing_hooks(debug);
 +    install_grid_height_override(debug);
 +    install_grid_count_clamp(debug);
++    restore_rx_pages();
 +}
 +
 +void probe_on_library_loaded(const char *name) {
