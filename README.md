@@ -24,17 +24,18 @@ patches/                      补丁，按文件名顺序套用
 | `0006-fix-home-limit-folder-column-patch-to-layout.patch` | 桌面：文件夹列数补丁只改布局读取点，动画/预览/索引等其余列数读取保持系统原版 |
 | `0008-fix-home-disable-folder-layout-and-columns.patch` | 桌面：禁用 HyperCeiler 自带的文件夹布局 bank 与列数补丁（由下方 0014 的独立原生补丁接管） |
 
-### 文件夹功能说明（米客原生库）
+### 文件夹功能说明（HyperCeiler 原生补丁，0014）
 
-- 设置入口：HyperCeiler → 桌面 → 文件夹（列数 / 占满屏幕宽度 / 标题位置）。
-- 配置链路：HyperCeiler 偏好 → `MikuFolderConfig` → `/storage/emulated/0/Android/media/com.sevtinge.hyperceiler/config.txt`（`PengeekNativeConfig/1` 格式，字段 `folder_columns`、`folder_width`、`folder_title_center`）→ 桌面进程启动时由米客原生库读取并 patch。
-- 改完设置后**只需重启桌面**（杀 `com.miui.home`），无需重启手机。
-
+- 实现位置：`libHyperCeilerNative` 新增 `home_folder_probe.cpp`（由 FolderProbe 移植），在 `on_library_loaded(libapp.so)` 时对 Flutter AOT 打补丁；
+- 功能：文件夹列数、占满宽度（格宽公式）、水平边距、行间距、固定 6 行高度 624.765、6 行上限（rowcap + getCount clamp 24）、viewport clamp 绕过；
+- 标题居中：启用 HyperCeiler 自带独立标题居中 bank（`bind_folder_title_center`，slots 4/5/7）；
+- 配置来源：HyperCeiler 自己的布局配置（`home_layout::query_bootstrap_config`）——列数 `tweaks.folder_cols`、占满宽度 `folder.full_width`、水平边距 `folder.padding_enabled/phone_padding`、行间距 `knobs[FolderRowSpacing]`、标题居中 `folder.title_center`；
+- 不需要 `config.txt`，不需要任何外部 `.so` 库；
+- 打完补丁后把 libapp 代码页恢复为 R-X（否则 HyperCeiler 自己其它桌面功能的 Dart 镜像发现会失败）。
 > 原先的四个补丁已被上游吸收，已从本仓库移除：
 >
 > - 桌面「自动关闭文件夹」（0001/0004 的 port 与 `isFolderClingOpen` 保护门修复）——上游自 2026-12 起已原生实现并继续演进；
 > - 安装器云控检测重写（原 0006）——上游已重写该规则（`DisableCloudCheck.kt`，按结构定位取数方法）。
-
 ## 怎么跑
 
 - **自动**：往 `main` 推送 `patches/`、`README.md` 或 workflow 的改动会自动触发，同样使用上游最新提交。
