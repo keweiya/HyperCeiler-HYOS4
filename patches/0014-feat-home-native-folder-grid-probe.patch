@@ -10,12 +10,25 @@ index fa76429..d7b5cb6 100644
  target_sources(HyperCeilerNative PRIVATE targets/home/home_layout_config.cpp
      targets/home/home_local_config_channel.cpp
      targets/home/home_layout_hooks.cpp
+diff --git a/app/src/main/cpp/targets/home/home_folder_layout.h b/app/src/main/cpp/targets/home/home_folder_layout.h
+index 74173be..716e0e1 100644
+--- a/app/src/main/cpp/targets/home/home_folder_layout.h
++++ b/app/src/main/cpp/targets/home/home_folder_layout.h
+@@ -17,7 +17,7 @@ struct FolderLayoutConfig {
+ inline bool valid_folder_layout(const FolderLayoutConfig &c) {
+     const auto flag = [](int n) { return n == 0 || n == 1; };
+     return flag(c.title_center) && flag(c.full_width) && flag(c.padding_enabled)
+-        && flag(c.tablet) && c.phone_padding >= 0 && c.phone_padding <= 50
++        && flag(c.tablet) && c.phone_padding >= -50 && c.phone_padding <= 50
+         && c.landscape_padding >= 0 && c.landscape_padding <= 450
+         && c.portrait_padding >= 0 && c.portrait_padding <= 200;
+ }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..fe88667
+index 0000000..a99a4ca
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,944 @@
+@@ -0,0 +1,946 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -550,11 +563,13 @@ index 0000000..fe88667
 +extern "C" double pad_hook_handler(void *obj, double orig) {
 +    (void)obj;
 +    static std::atomic<int> hits{0};
-+    const int hp = g_hpad.load();
-+    if (hp <= 0) return orig;
++    const int hp = g_hpad.load();  // signed delta in dp; 0 = launcher default
++    if (hp == 0) return orig;
++    double v = orig + double(hp);
++    if (v < 0.0) v = 0.0;
 +    const int n = hits.fetch_add(1, std::memory_order_relaxed);
-+    if (n < 8) LOGI("pad_hook hit=%d orig=%.3f -> %d", n, orig, hp);
-+    return double(hp);
++    if (n < 8) LOGI("pad_hook hit=%d orig=%.3f delta=%d -> %.3f", n, orig, hp, v);
++    return v;
 +}
 +
 +extern "C" double cellh_hook_handler(void *obj, double orig) {
@@ -996,3 +1011,82 @@ index 6b8b6f7..23d35d1 100644
          prime_home_layout_first_render(g_hook_function,g_unhook_function);
          home_layout_engine::HomeLayoutEnginePrepareForLauncherChild();
          prime_home_layout_engine();
+diff --git a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java b/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
+index aa974f2..1a5f42f 100644
+--- a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
++++ b/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
+@@ -79,6 +79,13 @@ public class HomeLayoutSettings extends DashboardFragment {
+         SeekBarPreferenceCompat indicatorMargin =
+             findPreference("prefs_key_home_layout_indicator_margin_bottom");
+         indicatorMargin.setMinValue(-300);
++        // Signed sliders: the middle (0) is the launcher default, left/right shrink/grow.
++        SeekBarPreferenceCompat folderHpad =
++            findPreference("prefs_key_home_folder_horizontal_padding");
++        if (folderHpad != null) folderHpad.setMinValue(-50);
++        SeekBarPreferenceCompat folderRowSpacing =
++            findPreference("prefs_key_home_folder_vertical_spacing");
++        if (folderRowSpacing != null) folderRowSpacing.setMinValue(-50);
+ 
+         if (isPad()) {
+             if (isMoreHyperOSVersion(4f)) mSearch.setVisible(false);
+diff --git a/library/core/src/main/res/xml/home_layout.xml b/library/core/src/main/res/xml/home_layout.xml
+index dd3b849..ba7cf27 100644
+--- a/library/core/src/main/res/xml/home_layout.xml
++++ b/library/core/src/main/res/xml/home_layout.xml
+@@ -232,6 +232,7 @@
+             app:defaultValueTitle="@string/array_default"
+             app:format="%s dp"
+             app:maxValue="50"
++            app:minValue="-50"
+             app:showSeekBarValue="true"
+             app:stepValue="1" />
+ 
+@@ -279,7 +280,8 @@
+             android:layout="@layout/miuix_preference_widget_seekbar_compat_no_title"
+             app:defaultValueTitle="@string/array_default"
+             app:format="%s dp"
+-            app:maxValue="100"
++            app:maxValue="50"
++            app:minValue="-50"
+             app:showSeekBarValue="true"
+             app:stepValue="1" />
+     </PreferenceCategory>
+diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/dock/HomeLayoutNativeEndpointOS4.java b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/dock/HomeLayoutNativeEndpointOS4.java
+index 66b0d8f..74a56b7 100644
+--- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/dock/HomeLayoutNativeEndpointOS4.java
++++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/dock/HomeLayoutNativeEndpointOS4.java
+@@ -688,7 +688,7 @@ public final class HomeLayoutNativeEndpointOS4 {
+      */
+     private static final Object[][] KNOB_ROWS = {
+         {"prefs_key_home_layout_hotseats_margin_bottom", 70, 0, 150},
+-        {"prefs_key_home_folder_vertical_spacing", 0, 0, 100},
++        {"prefs_key_home_folder_vertical_spacing", 0, -50, 50},
+         {"prefs_key_home_layout_workspace_padding_top", 30, 0, 150},
+         {"prefs_key_home_layout_workspace_padding_bottom", 120, 0, 240},
+         {"prefs_key_home_layout_workspace_padding_horizontal", 20, 0, 100},
+@@ -1420,8 +1420,10 @@ public final class HomeLayoutNativeEndpointOS4 {
+     private static final int[] FOLDER_MAX = {1, 1, 1, 50, 450, 200, 1};
+     private static boolean validFolder(int[] values) {
+         if (values == null || values.length != FOLDER_COUNT) return false;
+-        for (int i = 0; i < FOLDER_COUNT; i++)
+-            if (values[i] < 0 || values[i] > FOLDER_MAX[i]) return false;
++        for (int i = 0; i < FOLDER_COUNT; i++) {
++            final int min = i == 3 ? -50 : 0;  // phone padding is a signed delta
++            if (values[i] < min || values[i] > FOLDER_MAX[i]) return false;
++        }
+         return true;
+     }
+     private static int[] readFolder(java.util.Map<String, Object> values) {
+@@ -1435,8 +1437,10 @@ public final class HomeLayoutNativeEndpointOS4 {
+             readInt(values, "home_folder_horizontal_padding_pad_h", 0),
+             readInt(values, "home_folder_horizontal_padding_pad_v", 0),
+             com.sevtinge.hyperceiler.libhook.utils.api.DeviceHelper.Miui.isPad() ? 1 : 0};
+-        for (int i = 0; i < FOLDER_COUNT; i++)
+-            if (folder[i] < 0 || folder[i] > FOLDER_MAX[i]) folder[i] = 0;
++        for (int i = 0; i < FOLDER_COUNT; i++) {
++            final int min = i == 3 ? -50 : 0;  // phone padding is a signed delta
++            if (folder[i] < min || folder[i] > FOLDER_MAX[i]) folder[i] = 0;
++        }
+         return folder;
+     }
+ 
