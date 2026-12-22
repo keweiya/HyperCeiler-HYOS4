@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..d622a90
+index 0000000..32dabc0
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,956 @@
+@@ -0,0 +1,1020 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -631,7 +631,7 @@ index 0000000..d622a90
 +    if (v < 0.0) v = 0.0;
 +    static std::atomic<int> hits{0};
 +    const int n = hits.fetch_add(1, std::memory_order_relaxed);
-+    if (n < 8) LOGI("rowsp hit=%d orig=%.3f -> %.3f (delta %d)", n, orig, v, rg);
++    if (n < 80) LOGI("rowsp hit=%d orig=%.3f -> %.3f (delta %d)", n, orig, v, rg);
 +    return v;
 +}
 +
@@ -724,9 +724,61 @@ index 0000000..d622a90
 +    // unchanged (it already tracks the current row spacing), so every row the folder
 +    // holds is laid out inside the viewport: no half-clipped extra row flashing in during
 +    // the open animation, and no scrollable overflow to hide.
-+    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f -> %.3f rowgap=%d", n, orig, fixed,
++    if (n < 80) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f -> %.3f rowgap=%d", n, orig, fixed,
 +                     orig, g_rowgap.load());
 +    return orig;
++}
++
++// ---------------------------------------------------------------------------
++// Diagnostic: pure logging ret-hooks for the heights/width that decide how many
++// folder rows fit (calGridViewportHeight / FolderCling.gridViewHeight / calGridWidth).
++// ---------------------------------------------------------------------------
++extern "C" double viewporth_log_handler(double v) {
++    static std::atomic<int> hits{0};
++    const int n = hits.fetch_add(1, std::memory_order_relaxed);
++    if (n < 80) LOGI("viewporth hit=%d val=%.3f", n, v);
++    return v;
++}
++extern "C" double gridviewh_log_handler(double v) {
++    static std::atomic<int> hits{0};
++    const int n = hits.fetch_add(1, std::memory_order_relaxed);
++    if (n < 80) LOGI("gridviewh hit=%d val=%.3f", n, v);
++    return v;
++}
++extern "C" double gridwidth_log_handler(double v) {
++    static std::atomic<int> hits{0};
++    const int n = hits.fetch_add(1, std::memory_order_relaxed);
++    if (n < 80) LOGI("gridwidth hit=%d val=%.3f", n, v);
++    return v;
++}
++
++bool install_ret_log(const std::vector<uint8_t> &debug, const char *sym, uint32_t off,
++                     uintptr_t cave, uintptr_t handler, const char *label) {
++    uint32_t va = 0, sz = 0;
++    if (!find_symbol(debug, sym, &va, &sz)) { LOGW("retlog: %s not found", sym); return false; }
++    const uintptr_t site = g_libapp_base + va + off;
++    const uint32_t cur = *reinterpret_cast<const uint32_t *>(site);
++    if (cur != 0xd65f03c0u) {
++        LOGW("retlog: %s +%#x word %08x is not ret", sym, off, cur);
++        return false;
++    }
++    if (!make_page_rwx(cave & ~uintptr_t(4095))) return false;
++    memcpy(reinterpret_cast<void *>(cave), kGridHeightStubWords, sizeof(kGridHeightStubWords));
++    const uint64_t h = uint64_t(handler);
++    memcpy(reinterpret_cast<void *>(cave + 0x20), &h, 8);
++    __builtin___clear_cache(reinterpret_cast<char *>(cave),
++                            reinterpret_cast<char *>(cave) + sizeof(kGridHeightStubWords));
++    const int64_t delta = int64_t(cave) - int64_t(site);
++    if ((delta & 3) != 0 || delta > 0x7fffffc || delta < -0x8000000) {
++        LOGW("retlog: %s branch out of range", label);
++        return false;
++    }
++    const uint32_t br = 0x14000000u | uint32_t((delta >> 2) & 0x03ffffff);
++    if (!make_page_rwx(site & ~uintptr_t(4095))) return false;
++    *reinterpret_cast<uint32_t *>(site) = br;
++    __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++    LOGI("retlog: hooked %s +%#x (%s)", sym, off, label);
++    return true;
 +}
 +
 +void install_grid_height_override(const std::vector<uint8_t> &debug) {
@@ -938,6 +990,18 @@ index 0000000..d622a90
 +    // Row spacing is user adjustable again via the 0x3b field hook.
 +    install_row_spacing_hooks(debug);
 +    install_grid_height_override(debug);
++    // Diagnostic-only ret hooks (log the heights that decide visible rows).
++    if (g_width_cave_va != 0) {
++        const uintptr_t c0 = g_libapp_base + g_width_cave_va;
++        (void)install_ret_log(debug, "FolderGridViewGetxController.calGridViewportHeight", 0xa8,
++                              c0 + 0x700, reinterpret_cast<uintptr_t>(&viewporth_log_handler), "viewporth");
++        (void)install_ret_log(debug, "FolderGridViewGetxController.calGridViewportHeight", 0xc4,
++                              c0 + 0x760, reinterpret_cast<uintptr_t>(&viewporth_log_handler), "viewporth2");
++        (void)install_ret_log(debug, "FolderClingGetxController.gridViewHeight", 0x40,
++                              c0 + 0x7c0, reinterpret_cast<uintptr_t>(&gridviewh_log_handler), "gridviewh");
++        (void)install_ret_log(debug, "FolderGridViewGetxController.calGridWidth", 0x78,
++                              c0 + 0x820, reinterpret_cast<uintptr_t>(&gridwidth_log_handler), "gridwidth");
++    }
 +    // grid-count clamp removed: clamping getCount to 24 (6 rows) left the SliverGrid with
 +    // exactly as many children as the viewport holds, so folders with more apps could no
 +    // longer be scrolled vertically. The viewport height is still fixed (624.765) so the
