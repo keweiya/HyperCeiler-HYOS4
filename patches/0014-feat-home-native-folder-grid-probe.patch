@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..4c81c20
+index 0000000..0457907
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,958 @@
+@@ -0,0 +1,955 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -537,10 +537,7 @@ index 0000000..4c81c20
 +    }
 +    const int cols = cfg.tweaks.folder_enabled ? cfg.tweaks.folder_cols : 4;
 +    g_cols.store(clamp_int(cols, 3, 6, 4));
-+    int pad = 0;
-+    if (cfg.folder.padding_enabled && cfg.folder.full_width) pad = cfg.folder.phone_padding;
-+    g_hpad.store(0);  // horizontal padding customisation disabled
-+    const bool rg_on = cfg.knobs[1].enabled;
++    g_hpad.store(0);    // horizontal padding customisation disabled
 +    g_rowgap.store(0);  // row-spacing customisation disabled
 +    g_widthmode.store(cfg.folder.full_width ? 2 : 0);
 +    LOGI("config: cols=%d hpad=%d rowgap=%d full_width=%d title_center=%d",
