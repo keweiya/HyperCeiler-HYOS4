@@ -1006,7 +1006,7 @@ index 0000000..00353e8
 +}
 +
 diff --git a/app/src/main/cpp/targets/home/home_layout_hooks.cpp b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
-index 47d7541..fbeaf8f 100644
+index 47d7541..58d0399 100644
 --- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
 +++ b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
 @@ -721,7 +721,16 @@ bool g_folder_inner_ready = false;
@@ -1038,6 +1038,17 @@ index 47d7541..fbeaf8f 100644
      if (g_folder_layout_bound) return true;
      if (g_folder_layout_checked) return false;
      const uint64_t now = monotonic_ms();
+@@ -3644,6 +3656,10 @@ size_t bind_knobs() {
+ 
+     // The shipped hook targets, unless the calibration channel retargeted the knob already.
+     for (size_t index = 0; index < g_knobs.size(); ++index) {
++        // Minimal folder mode: row spacing is owned by the FolderProbe 0x3b field hook.
++        // Binding HyperCeiler's own folderCellHeight knob here too would subtract the
++        // delta twice (cell height and row spacing) and squeeze the icons.
++        if (kHyos4MinimalFolder && index == 1) continue;
+         if (kKnobHookSymbols[index] == nullptr || g_knobs[index].hook_mode) continue;
+         g_knobs[index].hook_mode = true;
+         g_knobs[index].symbol = kKnobHookSymbols[index];
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 index 6b8b6f7..a636535 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
