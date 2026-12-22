@@ -1022,7 +1022,7 @@ index 47d7541..ddba992 100644
      if (g_folder_layout_checked) return false;
      const uint64_t now = monotonic_ms();
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
-index 6b8b6f7..1cb58a2 100644
+index 6b8b6f7..a636535 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 +++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 @@ -22,6 +22,8 @@
@@ -1042,13 +1042,16 @@ index 6b8b6f7..1cb58a2 100644
          prime_home_layout_first_render(g_hook_function,g_unhook_function);
          home_layout_engine::HomeLayoutEnginePrepareForLauncherChild();
          prime_home_layout_engine();
-@@ -478,6 +481,15 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+@@ -478,6 +481,18 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
  // The launcher-native motion chain is started by process name, so the Dock preference has to be
  // pushed in explicitly: without this a launcher inside the module's scope keeps its health worker
  // (measured at 22% of a core before the A-group fixes) running for a Dock nobody enabled.
 +extern "C" JNIEXPORT jint JNICALL
 +Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeSetFolderProbe(
 +    JNIEnv *, jobject, jint cols, jint hpad, jint rowgap) {
++    __android_log_print(ANDROID_LOG_INFO, kLogTag,
++        "nativeSetFolderProbe cols=%d hpad=%d rowgap=%d blocked=%d launcher=%d",
++        cols, hpad, rowgap, native_installation_blocked() ? 1 : 0, is_launcher_process() ? 1 : 0);
 +    if (!native_installation_blocked() && is_launcher_process()) {
 +        hc_folder_probe_update(cols, hpad, rowgap);
 +    }
@@ -1138,7 +1141,7 @@ index 66b0d8f..74a56b7 100644
      }
  
 diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
-index ccd35d3..799dee3 100644
+index ccd35d3..61af818 100644
 --- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
 +++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
 @@ -71,6 +71,9 @@ object NativeHomeHooksOS4 {
@@ -1173,7 +1176,16 @@ index ccd35d3..799dee3 100644
                  }
              } catch (t: Throwable) {
                  failure = t
-@@ -285,6 +296,8 @@ object NativeHomeHooksOS4 {
+@@ -266,6 +277,8 @@ object NativeHomeHooksOS4 {
+         if (!libraryLoaded) return
+         if (!preferencesRecoveryPending.get()) {
+             watchBackGesture()
++            syncFolderProbe()
++            watchFolderProbe()
+             return
+         }
+         if (!preferencesAvailableLocked("preferences recovery")) return
+@@ -285,6 +298,8 @@ object NativeHomeHooksOS4 {
              nativeSetDockEnabled(PrefsBridge.getBoolean(DOCK_ENABLED_KEY))
              watchDockEnabled()
              watchBackGesture()
@@ -1182,7 +1194,7 @@ index ccd35d3..799dee3 100644
              // Listener registration failure is retryable from the next rule-side init call.
              if (dockWatchStarted.get()) preferencesRecoveryPending.set(false)
              stage("preferences recovered status=${hex(status)} listener=${dockWatchStarted.get()}")
-@@ -448,6 +461,36 @@ object NativeHomeHooksOS4 {
+@@ -448,6 +463,36 @@ object NativeHomeHooksOS4 {
          }
      }
  
