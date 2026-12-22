@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..27bfaa4
+index 0000000..00353e8
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,1004 @@
+@@ -0,0 +1,976 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -993,34 +993,6 @@ index 0000000..27bfaa4
 +// Push from the launcher-process Java side (NativeHomeHooksOS4): values come straight from
 +// HyperCeiler's own preferences, bypassing the system_server config endpoint (which may be an
 +// older module revision right after an APK update).
-+extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap) {
-+    const int c = clamp_int(cols, 3, 6, 4);
-+    const int h = clamp_int(hpad, -50, 50, 0);
-+    const int r = clamp_int(rowgap, -60, 60, 0);
-+    const bool changed = c != g_cols.load() || h != g_hpad.load() || r != g_rowgap.load();
-+    g_cols.store(c);
-+    g_hpad.store(h);
-+    g_rowgap.store(r);
-+    if (changed) LOGI("refresh: cols=%d hpad=%d rowgap=%d", c, h, r);
-+    rewrite_columns_word(c);
-+}
-+
-+namespace {
-+void rewrite_columns_word(int cols) {
-+    if (!g_col_patched || cols == g_cols_last || g_col_site == 0) return;
-+    const uint32_t patched = 0xd2800000u | (uint32_t(cols * 2) << 5);  // movz x0, #(cols*2)
-+    if (!make_page_rwx(g_col_site & ~uintptr_t(4095))) return;
-+    *reinterpret_cast<uint32_t *>(g_col_site) = patched;
-+    __builtin___clear_cache(reinterpret_cast<char *>(g_col_site),
-+                            reinterpret_cast<char *>(g_col_site) + 4);
-+    restore_rx_pages();
-+    g_cols_last = cols;
-+    LOGI("refresh: columns -> %d (%08x)", cols, patched);
-+}
-+}  // namespace
-+
-+// Called from the layout config sync whenever HyperCeiler applies new settings,
-+// so changes take effect without restarting the launcher.
 +extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap) {
 +    const int c = clamp_int(cols, 3, 6, 4);
 +    const int h = clamp_int(hpad, -50, 50, 0);
