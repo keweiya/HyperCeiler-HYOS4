@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..34793f2
+index 0000000..d1d721e
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,951 @@
+@@ -0,0 +1,958 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -720,7 +720,14 @@ index 0000000..34793f2
 +        }
 +        fixed = cur;
 +    }
-+    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f", n, orig, fixed);
++    if (fixed > 1.0) {
++        // 6 rows at the *current* row spacing: the 624.765 default height is 6 cells + 5 gaps,
++        // so shrink/grow it by 5 * rowgap. That keeps exactly 6 rows in the viewport (no half
++        // visible 7th row clipped at the bottom) while the remaining rows scroll below.
++        fixed += 5.0 * double(g_rowgap.load());
++        if (fixed < 100.0) fixed = 100.0;
++    }
++    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f rowgap=%d", n, orig, fixed, g_rowgap.load());
 +    return fixed > 1.0 ? fixed : orig;
 +}
 +
