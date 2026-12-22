@@ -25,7 +25,7 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..d1d721e
+index 0000000..76184f0
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 @@ -0,0 +1,958 @@
@@ -720,15 +720,15 @@ index 0000000..d1d721e
 +        }
 +        fixed = cur;
 +    }
-+    if (fixed > 1.0) {
-+        // 6 rows at the *current* row spacing: the 624.765 default height is 6 cells + 5 gaps,
-+        // so shrink/grow it by 5 * rowgap. That keeps exactly 6 rows in the viewport (no half
-+        // visible 7th row clipped at the bottom) while the remaining rows scroll below.
-+        fixed += 5.0 * double(g_rowgap.load());
-+        if (fixed < 100.0) fixed = 100.0;
-+    }
-+    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f rowgap=%d", n, orig, fixed, g_rowgap.load());
-+    return fixed > 1.0 ? fixed : orig;
++    // Use the launcher's own computed height: it already tracks the current row spacing
++    // (rowsp clamps the spacing at 0, so a -20 delta is effectively only -12 per gap).
++    // Earlier the height was forced to 624.765 and the item count clamped to 24; that left
++    // the folder un-scrollable, and a naive 624.765 + 5*rowgap made the viewport 40px too
++    // short (the 6th row got clipped). Keep orig, capped at the 6-row default.
++    if (fixed > 1.0 && orig > fixed) orig = fixed;
++    if (n < 12) LOGI("gridheight hit=%d orig=%.3f fixed=%.3f -> %.3f rowgap=%d", n, orig, fixed,
++                     orig, g_rowgap.load());
++    return orig;
 +}
 +
 +void install_grid_height_override(const std::vector<uint8_t> &debug) {
