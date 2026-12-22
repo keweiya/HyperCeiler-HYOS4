@@ -1006,10 +1006,27 @@ index 0000000..00353e8
 +}
 +
 diff --git a/app/src/main/cpp/targets/home/home_layout_hooks.cpp b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
-index 47d7541..ddba992 100644
+index 47d7541..fbeaf8f 100644
 --- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
 +++ b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
-@@ -3198,7 +3198,10 @@ bool bind_folder_title_center() {
+@@ -721,7 +721,16 @@ bool g_folder_inner_ready = false;
+ 
+ bool g_grid_autofit_bound = false, g_grid_autofit_checked = false;
+ home_layout::GridAutofitSites g_grid_autofit_fields;
++extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap);
++
+ void sync_folder_layout(const home_layout::Config &config) {
++    {
++        const int pcols = config.tweaks.folder_enabled ? config.tweaks.folder_cols : 4;
++        int phpad = 0;
++        if (config.folder.padding_enabled && config.folder.full_width) phpad = config.folder.phone_padding;
++        const int prg = config.knobs[1].enabled ? config.knobs[1].delta_dp : 0;
++        hc_folder_probe_update(pcols, phpad, prg);
++    }
+     __atomic_store_n(&hc_native_columns_request,
+         config.grid_enabled ? (1u | (unsigned(std::clamp(config.cell_x, 1, 8)) << 8)) : 0u,
+         __ATOMIC_RELEASE);
+@@ -3198,7 +3207,10 @@ bool bind_folder_title_center() {
  }
  
  bool bind_folder_layout() {
