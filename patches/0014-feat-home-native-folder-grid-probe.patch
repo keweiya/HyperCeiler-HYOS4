@@ -25,10 +25,10 @@ index 74173be..716e0e1 100644
  }
 diff --git a/app/src/main/cpp/targets/home/home_folder_probe.cpp b/app/src/main/cpp/targets/home/home_folder_probe.cpp
 new file mode 100644
-index 0000000..6b2ab1b
+index 0000000..27bfaa4
 --- /dev/null
 +++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
-@@ -0,0 +1,946 @@
+@@ -0,0 +1,1004 @@
 +// FolderProbe port: native patches for the HYOS4 launcher folder grid (Flutter AOT libapp.so).
 +// Ported from the standalone FolderProbe module (commit 46db9b0 = build ab3a4b7a).
 +// Applied from libHyperCeilerNative when libapp.so loads; values come from HyperCeiler config.
@@ -975,6 +975,64 @@ index 0000000..6b2ab1b
 +}  // namespace
 +
 +extern "C" void hc_folder_probe_on_library(const char *name) { probe_on_library_loaded(name); }
++
++namespace {
++void rewrite_columns_word(int cols) {
++    if (!g_col_patched || cols == g_cols_last || g_col_site == 0) return;
++    const uint32_t patched = 0xd2800000u | (uint32_t(cols * 2) << 5);  // movz x0, #(cols*2)
++    if (!make_page_rwx(g_col_site & ~uintptr_t(4095))) return;
++    *reinterpret_cast<uint32_t *>(g_col_site) = patched;
++    __builtin___clear_cache(reinterpret_cast<char *>(g_col_site),
++                            reinterpret_cast<char *>(g_col_site) + 4);
++    restore_rx_pages();
++    g_cols_last = cols;
++    LOGI("refresh: columns -> %d (%08x)", cols, patched);
++}
++}  // namespace
++
++// Push from the launcher-process Java side (NativeHomeHooksOS4): values come straight from
++// HyperCeiler's own preferences, bypassing the system_server config endpoint (which may be an
++// older module revision right after an APK update).
++extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap) {
++    const int c = clamp_int(cols, 3, 6, 4);
++    const int h = clamp_int(hpad, -50, 50, 0);
++    const int r = clamp_int(rowgap, -60, 60, 0);
++    const bool changed = c != g_cols.load() || h != g_hpad.load() || r != g_rowgap.load();
++    g_cols.store(c);
++    g_hpad.store(h);
++    g_rowgap.store(r);
++    if (changed) LOGI("refresh: cols=%d hpad=%d rowgap=%d", c, h, r);
++    rewrite_columns_word(c);
++}
++
++namespace {
++void rewrite_columns_word(int cols) {
++    if (!g_col_patched || cols == g_cols_last || g_col_site == 0) return;
++    const uint32_t patched = 0xd2800000u | (uint32_t(cols * 2) << 5);  // movz x0, #(cols*2)
++    if (!make_page_rwx(g_col_site & ~uintptr_t(4095))) return;
++    *reinterpret_cast<uint32_t *>(g_col_site) = patched;
++    __builtin___clear_cache(reinterpret_cast<char *>(g_col_site),
++                            reinterpret_cast<char *>(g_col_site) + 4);
++    restore_rx_pages();
++    g_cols_last = cols;
++    LOGI("refresh: columns -> %d (%08x)", cols, patched);
++}
++}  // namespace
++
++// Called from the layout config sync whenever HyperCeiler applies new settings,
++// so changes take effect without restarting the launcher.
++extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap) {
++    const int c = clamp_int(cols, 3, 6, 4);
++    const int h = clamp_int(hpad, -50, 50, 0);
++    const int r = clamp_int(rowgap, -60, 60, 0);
++    const bool changed = c != g_cols.load() || h != g_hpad.load() || r != g_rowgap.load();
++    g_cols.store(c);
++    g_hpad.store(h);
++    g_rowgap.store(r);
++    if (changed) LOGI("refresh: cols=%d hpad=%d rowgap=%d", c, h, r);
++    rewrite_columns_word(c);
++}
++
 diff --git a/app/src/main/cpp/targets/home/home_layout_hooks.cpp b/app/src/main/cpp/targets/home/home_layout_hooks.cpp
 index 47d7541..ddba992 100644
 --- a/app/src/main/cpp/targets/home/home_layout_hooks.cpp
@@ -992,18 +1050,19 @@ index 47d7541..ddba992 100644
      if (g_folder_layout_checked) return false;
      const uint64_t now = monotonic_ms();
 diff --git a/app/src/main/cpp/targets/home/hyperceiler_home.cpp b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
-index 6b8b6f7..23d35d1 100644
+index 6b8b6f7..1cb58a2 100644
 --- a/app/src/main/cpp/targets/home/hyperceiler_home.cpp
 +++ b/app/src/main/cpp/targets/home/hyperceiler_home.cpp
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  #include <cstring>
  #include <string_view>
  #include "native_home_entry.h"
 +extern "C" void hc_folder_probe_on_library(const char *name);
++extern "C" void hc_folder_probe_update(int cols, int hpad, int rowgap);
  #ifdef HYPERCEILER_HYOS_BACKEND
  #include "targets/hyos/hyos_control.h"
  #include "home_report_hooks.h"
-@@ -337,6 +338,7 @@ void on_library_loaded(const char *name, void *) {
+@@ -337,6 +339,7 @@ void on_library_loaded(const char *name, void *) {
      const bool dart_library = is_library(library_name, "libapp.so");
      const bool launcher_library = is_library(library_name, "libapp_launcher.so");
      if (launcher && dart_library) {
@@ -1011,6 +1070,22 @@ index 6b8b6f7..23d35d1 100644
          prime_home_layout_first_render(g_hook_function,g_unhook_function);
          home_layout_engine::HomeLayoutEnginePrepareForLauncherChild();
          prime_home_layout_engine();
+@@ -478,6 +481,15 @@ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_native
+ // The launcher-native motion chain is started by process name, so the Dock preference has to be
+ // pushed in explicitly: without this a launcher inside the module's scope keeps its health worker
+ // (measured at 22% of a core before the A-group fixes) running for a Dock nobody enabled.
++extern "C" JNIEXPORT jint JNICALL
++Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeSetFolderProbe(
++    JNIEnv *, jobject, jint cols, jint hpad, jint rowgap) {
++    if (!native_installation_blocked() && is_launcher_process()) {
++        hc_folder_probe_update(cols, hpad, rowgap);
++    }
++    return native_status();
++}
++
+ extern "C" JNIEXPORT jint JNICALL
+ Java_com_sevtinge_hyperceiler_libhook_rules_home_other_NativeHomeHooksOS4_nativeSetDockEnabled(
+     JNIEnv *, jobject, jboolean enabled) {
 diff --git a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java b/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
 index aa974f2..1a5f42f 100644
 --- a/library/core/src/main/java/com/sevtinge/hyperceiler/hooker/home/HomeLayoutSettings.java
@@ -1090,3 +1165,85 @@ index 66b0d8f..74a56b7 100644
          return folder;
      }
  
+diff --git a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
+index ccd35d3..799dee3 100644
+--- a/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
++++ b/library/libhook/src/main/java/com/sevtinge/hyperceiler/libhook/rules/home/other/NativeHomeHooksOS4.kt
+@@ -71,6 +71,9 @@ object NativeHomeHooksOS4 {
+     private external fun nativeSetDrawerTitleSize(sp: Int): Int
+     private external fun nativeSetTitleColor(argb: Int, forceWhite: Boolean): Int
+ 
++    /** Push the folder-grid probe tunables (columns / horizontal padding delta / row spacing delta). */
++    private external fun nativeSetFolderProbe(cols: Int, hpad: Int, rowgap: Int): Int
++
+     /** OS4 title-size injection consumes the physical provider revision, not a stale LSPosed copy. */
+     fun setDesktopTitleSize(sp: Int) {
+         runCatching { nativeSetDesktopTitleSize(sp.coerceIn(0, 20)) }
+@@ -130,6 +133,12 @@ object NativeHomeHooksOS4 {
+             stage("dock switch refreshed status=${hex(status)} enabled=${prefBoolean(DOCK_ENABLED_KEY)}")
+         }
+     }
++    private val folderProbeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
++        if (key == null || key.startsWith("prefs_key_home_folder_")) {
++            syncFolderProbe()
++        }
++    }
++    private val folderWatchStarted = AtomicBoolean()
+     private val backGestureListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
+         if (key == null || key == BACK_HEIGHT_KEY || key == BACK_WIDTH_KEY) {
+             syncBackGesture(preferences)
+@@ -234,6 +243,8 @@ object NativeHomeHooksOS4 {
+                 if (!preferencesRecoveryPending.get()) {
+                     watchDockEnabled()
+                     watchBackGesture()
++                    syncFolderProbe()
++                    watchFolderProbe()
+                 }
+             } catch (t: Throwable) {
+                 failure = t
+@@ -285,6 +296,8 @@ object NativeHomeHooksOS4 {
+             nativeSetDockEnabled(PrefsBridge.getBoolean(DOCK_ENABLED_KEY))
+             watchDockEnabled()
+             watchBackGesture()
++            syncFolderProbe()
++            watchFolderProbe()
+             // Listener registration failure is retryable from the next rule-side init call.
+             if (dockWatchStarted.get()) preferencesRecoveryPending.set(false)
+             stage("preferences recovered status=${hex(status)} listener=${dockWatchStarted.get()}")
+@@ -448,6 +461,36 @@ object NativeHomeHooksOS4 {
+         }
+     }
+ 
++    private fun watchFolderProbe() {
++        if (!folderWatchStarted.compareAndSet(false, true)) return
++        runCatching {
++            val preferences = PrefsBridge.getSharedPreferences()
++            if (preferences == null) {
++                folderWatchStarted.set(false)
++                return
++            }
++            preferences.registerOnSharedPreferenceChangeListener(folderProbeListener)
++            syncFolderProbe()
++        }.onFailure {
++            folderWatchStarted.set(false)
++            stage("folder probe listener unavailable detail=${describe(it)}")
++        }
++    }
++
++    private fun syncFolderProbe(): Int = runCatching {
++        val cols = PrefsBridge.getInt("home_folder_columns", 3).coerceIn(3, 6)
++        val fullWidth = PrefsBridge.getBoolean("home_folder_width")
++        val padEnable = PrefsBridge.getBoolean("home_folder_horizontal_padding_enable")
++        val pad = if (fullWidth && padEnable) PrefsBridge.getInt("home_folder_horizontal_padding", 0) else 0
++        val rowEnable = PrefsBridge.getBoolean("home_folder_vertical_spacing_enable")
++        val rowgap = if (rowEnable) PrefsBridge.getInt("home_folder_vertical_spacing", 0) else 0
++        val status = nativeSetFolderProbe(cols, pad.coerceIn(-50, 50), rowgap.coerceIn(-60, 60))
++        stage("folder probe push cols=$cols hpad=$pad rowgap=$rowgap")
++        status
++    }.onFailure {
++        stage("folder probe push failed detail=${describe(it)}")
++    }.getOrDefault(0)
++
+     private fun syncDockEnabled(): Int = runCatching {
+         nativeSetDockEnabled(prefBoolean(DOCK_ENABLED_KEY))
+     }.onFailure {
