@@ -31,7 +31,8 @@ patches/                      补丁，按文件名顺序套用
 - 标题居中：启用 HyperCeiler 自带独立标题居中 bank（`bind_folder_title_center`，slots 4/5/7）；
 - 配置来源：HyperCeiler 自己的布局配置（`home_layout::query_bootstrap_config`）——列数 `tweaks.folder_cols`、占满宽度 `folder.full_width`、水平边距 `folder.padding_enabled/phone_padding`、行间距 `knobs[FolderRowSpacing]`、标题居中 `folder.title_center`；
 - 不需要 `config.txt`，不需要任何外部 `.so` 库；
-- 打完补丁后把 libapp 代码页恢复为 R-X（否则 HyperCeiler 自己其它桌面功能的 Dart 镜像发现会失败）。
+- 打完补丁后把 libapp 代码页恢复为 R-X（否则 HyperCeiler 自己其它桌面功能的 Dart 镜像发现会失败）；
+- **0015 修复**：`hc_folder_probe_watch` 补丁看门狗——0014 的补丁是一次性的（libapp.so 加载时打），之后系统回收代码页（madvise/页覆盖）会把 rowcap/viewport/columns/cave 桩全部还原，表现为「文件夹六行过几分钟自己变回五行」。0015 把所有写入位置（6 个 rowcap 字、viewport clamp、columns 字、gridheight/width 的 cave 桩与跳转）登记进注册表，由 HomeLayoutEngine 的 MonitorLoop 每 1.5s 巡检并用 `process_vm_readv` 安全读比对，被回收就原样重写（幂等，含列数热更新）；`refresh: columns` 与看门狗用同一把锁串行。
 > 原先的四个补丁已被上游吸收，已从本仓库移除：
 >
 > - 桌面「自动关闭文件夹」（0001/0004 的 port 与 `isFolderClingOpen` 保护门修复）——上游自 2026-12 起已原生实现并继续演进；

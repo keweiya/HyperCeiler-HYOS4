@@ -1,0 +1,229 @@
+--- a/app/src/main/cpp/targets/home/home_folder_probe.cpp
++++ b/app/src/main/cpp/targets/home/home_folder_probe.cpp
+@@ -10,6 +10,7 @@
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <sys/system_properties.h>
++#include <sys/uio.h>
+ #include <unistd.h>
+ 
+ #include <atomic>
+@@ -18,6 +19,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <mutex>
+ #include <string>
+ #include <thread>
+ #include <vector>
+@@ -255,6 +257,31 @@
+ int g_cols_last = -1;
+ int g_rows_last = -1;
+ 
++// Watchdog registry: every word and stub the probe writes into libapp text, kept
++// so hc_folder_probe_watch() can detect a page the system recycled and restore it
++// without redoing the symbol scan (the one-shot apply only runs at load time).
++struct WordPatchRecord { uintptr_t site; uint32_t original; uint32_t patched; };
++struct BlockPatchRecord { uintptr_t address; std::vector<uint8_t> bytes; };
++std::mutex g_watch_mutex;
++std::vector<WordPatchRecord> g_watch_words;
++std::vector<BlockPatchRecord> g_watch_blocks;
++std::atomic<uint64_t> g_repaired{0};
++std::atomic<uint64_t> g_repair_attempts{0};
++
++void record_word(uintptr_t site, uint32_t original, uint32_t patched) {
++    for (auto &w : g_watch_words) {
++        if (w.site == site) { w.original = original; w.patched = patched; return; }
++    }
++    g_watch_words.push_back({site, original, patched});
++}
++void record_block(uintptr_t address, const void *bytes, size_t len) {
++    BlockPatchRecord rec;
++    rec.address = address;
++    const auto *p = static_cast<const uint8_t *>(bytes);
++    rec.bytes.assign(p, p + len);
++    g_watch_blocks.push_back(std::move(rec));
++}
++
+ uint64_t g_width_cave_va = 0;
+ std::string g_libapp_name;
+ 
+@@ -398,6 +425,8 @@
+     }
+     *reinterpret_cast<uint32_t *>(site) = branch;
+     __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++    record_block(cave, reinterpret_cast<const void *>(cave), kWidthStubSize);
++    record_word(site, 0xfc5c03a0u, branch);
+     LOGI("width hook installed site=%p -> cave=%p branch=%08x handler=%p ret=%p",
+          reinterpret_cast<void *>(site), reinterpret_cast<void *>(cave), branch,
+          reinterpret_cast<void *>(handler), reinterpret_cast<void *>(ret));
+@@ -431,6 +460,7 @@
+     }
+     *reinterpret_cast<uint32_t *>(site) = 0xd503201fu;  // nop
+     __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++    record_word(site, 0x540000a1u, 0xd503201fu);
+     LOGI("viewport: clamp branch patched to nop");
+ }
+ 
+@@ -488,6 +518,7 @@
+         }
+         *reinterpret_cast<uint32_t *>(site) = pt.value;
+         __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++        record_word(site, pt.expect, pt.value);
+         LOGI("rowcap: %s +%#x %08x -> %08x", pt.what, pt.off, cur, pt.value);
+     }
+ }
+@@ -575,6 +606,8 @@
+     }
+     *reinterpret_cast<uint32_t *>(site) = branch;
+     __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++    record_block(cave, reinterpret_cast<const void *>(cave), nwords * 4);
++    record_word(site, expect, branch);
+     LOGI("stub: hooked site=%p -> cave=%p handler=%p", reinterpret_cast<void *>(site),
+          reinterpret_cast<void *>(cave), reinterpret_cast<void *>(handler));
+     return true;
+@@ -719,6 +752,8 @@
+         if (!make_page_rwx(site & ~uintptr_t(4095))) continue;
+         *reinterpret_cast<uint32_t *>(site) = br;
+         __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++        record_block(cave, reinterpret_cast<const void *>(cave), sizeof(kGridHeightStubWords));
++        record_word(site, 0xd65f03c0u, br);
+         LOGI("gridheight: hooked ret +%#x -> fixed height override", off);
+         ++slot;
+     }
+@@ -877,6 +912,7 @@
+     g_col_site = site;
+     g_col_patched = true;
+     g_cols_last = cols;
++    record_word(site, kFolderColOriginalWord, patched);
+     LOGI("apply: patched columns %08x -> %08x (%d cols)", orig, patched, cols);
+ 
+     // Second patch: cell-width hook at FolderConfigHandler.handle+0x32c.
+@@ -926,6 +962,7 @@
+ namespace {
+ void rewrite_columns_word(int cols) {
+     if (!g_col_patched || cols == g_cols_last || g_col_site == 0) return;
++    std::lock_guard<std::mutex> lock(g_watch_mutex);
+     const uint32_t patched = 0xd2800000u | (uint32_t(cols * 2) << 5);  // movz x0, #(cols*2)
+     if (!make_page_rwx(g_col_site & ~uintptr_t(4095))) return;
+     *reinterpret_cast<uint32_t *>(g_col_site) = patched;
+@@ -936,6 +973,85 @@
+     LOGI("refresh: columns -> %d (%08x)", cols, patched);
+ }
+ }  // namespace
++
++// ---------------------------------------------------------------------------
++// Watchdog repair: the launcher's Dart code pages can be recycled (madvise /
++// page overwrite) after the one-shot apply, which reverts the columns word,
++// the viewport clamp bypass, the row caps and the cave trampolines.
++// HyperCeiler's HomeLayoutEngine only watches its own five patches, so the
++// folder-grid patches silently disappeared a few minutes into a launcher
++// session - the 6-row folder fell back to 5 rows. This re-writes everything
++// recorded during apply, idempotently, without the symbol scan.
++// ---------------------------------------------------------------------------
++// Fault-safe read: a recycled/absent page returns false instead of raising
++// SIGSEGV, so a stale registry (e.g. the launcher re-mapped libapp) can never
++// crash the engine's monitor thread.
++bool safe_read_bytes(uintptr_t address, void *out, size_t len) {
++    iovec local{out, len};
++    iovec remote{reinterpret_cast<void *>(address), len};
++    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(len);
++}
++
++bool repair_word(uintptr_t site, uint32_t expect, uint32_t value) {
++    uint32_t cur = 0;
++    if (!safe_read_bytes(site, &cur, 4)) return false;
++    if (cur == value) return false;
++    if (cur != expect) return false;
++    if (!make_page_rwx(site & ~uintptr_t(4095))) return false;
++    *reinterpret_cast<uint32_t *>(site) = value;
++    __builtin___clear_cache(reinterpret_cast<char *>(site), reinterpret_cast<char *>(site) + 4);
++    restore_rx_pages();
++    return true;
++}
++
++bool repair_block(uintptr_t address, const uint8_t *bytes, size_t len) {
++    if (len > 512) return false;
++    uint8_t current[512];
++    if (!safe_read_bytes(address, current, len)) return false;
++    if (memcmp(current, bytes, len) == 0) return false;
++    if (!make_page_rwx(address & ~uintptr_t(4095))) return false;
++    memcpy(reinterpret_cast<void *>(address), bytes, len);
++    __builtin___clear_cache(reinterpret_cast<char *>(address),
++                            reinterpret_cast<char *>(address) + len);
++    restore_rx_pages();
++    return true;
++}
++
++// Called periodically by the launcher's home layout engine thread. Returns the
++// number of patch locations that had been recycled and were re-written on this
++// pass (words + stub blocks).
++extern "C" int hc_folder_probe_watch() {
++    std::lock_guard<std::mutex> lock(g_watch_mutex);
++    int repaired = 0;
++    const int cols = g_cols.load();
++    const uint32_t columns_patched = 0xd2800000u | (uint32_t(cols * 2) << 5);
++    for (auto &w : g_watch_words) {
++        // The columns word follows the live column count; every other word is fixed.
++        const uint32_t patched = (w.site == g_col_site) ? columns_patched : w.patched;
++        if (repair_word(w.site, w.original, patched)) {
++            ++repaired;
++            LOGI("watch: word @ %p reverted to %08x; re-written %08x",
++                 reinterpret_cast<void *>(w.site), w.original, patched);
++        }
++    }
++    for (auto &b : g_watch_blocks) {
++        // The cave holds our own stubs; its pristine content is zero-fill, so any
++        // difference means the page came back from the file and the stub must be
++        // rewritten wholesale.
++        if (repair_block(b.address, b.bytes.data(), b.bytes.size())) {
++            ++repaired;
++            LOGI("watch: stub block @ %p recycled; re-written (%zu bytes)",
++                 reinterpret_cast<void *>(b.address), b.bytes.size());
++        }
++    }
++    if (repaired > 0) {
++        g_repaired.fetch_add(uint64_t(repaired), std::memory_order_relaxed);
++        LOGI("watch: repaired %d recycled folder-grid patch(es) (total=%llu)", repaired,
++             (unsigned long long)g_repaired.load(std::memory_order_relaxed));
++    }
++    g_repair_attempts.fetch_add(1, std::memory_order_relaxed);
++    return repaired;
++}
+ 
+ // Push from the launcher-process Java side (NativeHomeHooksOS4): values come straight from
+ // HyperCeiler's own preferences, bypassing the system_server config endpoint (which may be an
+--- a/app/src/main/cpp/targets/home/tweaks/entry.cpp
++++ b/app/src/main/cpp/targets/home/tweaks/entry.cpp
+@@ -35,6 +35,7 @@
+ #include <vector>
+ 
+ extern "C" void hc_home_diagnostic_sample();
++extern "C" int hc_folder_probe_watch();
+ 
+ namespace home_layout_engine {
+ namespace {
+@@ -1003,6 +1004,7 @@
+ void MonitorLoop() {
+     uint64_t nextConfigCheck = 0;
+     uint64_t nextDiagnosticSample = 0;
++    uint64_t nextProbeWatchAt = 0;
+     uint64_t nextDiscoverAt = 0;
+     uint64_t discoverBackoffMs = 1500;
+     uint32_t lastLoadedCount = g_loadedCount.load(std::memory_order_acquire);
+@@ -1056,6 +1058,15 @@
+             SettleLocked(state, true);
+ 
+             if (!state->applied.empty()) Watchdog(state);
++
++            // The folder-grid patches (FolderProbe) are not part of `state->applied`;
++            // their code pages can be recycled exactly like the patches above, which is
++            // what turned the 6-row folder back into 5 rows a few minutes after boot.
++            // Repair at the same cadence as the engine's own watchdog.
++            if (now >= nextProbeWatchAt) {
++                nextProbeWatchAt = now + 1500;
++                (void) hc_folder_probe_watch();
++            }
+ 
+             periodMs = MonitorPeriodMs(*state);
+         }
